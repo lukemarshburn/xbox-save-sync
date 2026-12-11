@@ -46,7 +46,7 @@ public sealed class MainForm : Form
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
         var title = new Label { Text = "Xbox Save Sync", Font = new Font("Segoe UI", 18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Location = new Point(16, 12) };
-        var sub = new Label { Text = "Works with any larp / VIctory fork: pulls your Xbox save, waits for the game to close, then sends your progress back.",
+        var sub = new Label { Text = "Any larp / VIctory fork: pulls your Xbox save, waits for the game to close, sends your progress back.", AutoEllipsis = true,
                               ForeColor = Muted, AutoSize = false, Location = new Point(18, 50), Size = new Size(680, 20), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
 
         var lbl = new Label { Text = "Save folder:", AutoSize = true, Location = new Point(16, 84) };
@@ -129,6 +129,8 @@ public sealed class MainForm : Form
         var ready = _settings.DataDir.Length > 0;
         var free = ready && !_busy && _phase != Phase.GameRunning;
         foreach (var b in new[] { _pull, _push, _restore }) b.Enabled = free;
+        _pull.BackColor = free ? Pink : ColorTranslator.FromHtml("#3a1d4a");
+        _pull.FlatAppearance.BorderColor = free ? Pink : Line;
         _choose.Enabled = !_busy;
         _trayTesting.Checked = t;
     }
