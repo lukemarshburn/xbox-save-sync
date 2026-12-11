@@ -46,7 +46,7 @@ public sealed class MainForm : Form
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
         var title = new Label { Text = "Xbox Save Sync", Font = new Font("Segoe UI", 18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Location = new Point(16, 12) };
-        var sub = new Label { Text = "For any larp / VIctory fork: pulls your Xbox cloud save, then waits for the game to close and sends your progress back.",
+        var sub = new Label { Text = "Works with any larp / VIctory fork: pulls your Xbox save, waits for the game to close, then sends your progress back.",
                               ForeColor = Muted, AutoSize = false, Location = new Point(18, 50), Size = new Size(680, 20), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
 
         var lbl = new Label { Text = "Save folder:", AutoSize = true, Location = new Point(16, 84) };
@@ -99,6 +99,8 @@ public sealed class MainForm : Form
         Log("Ready. Testing mode is " + (_settings.TestingMode ? "ON: nothing will be sent to the Xbox." : "OFF."));
         Shown += (_, _) =>
         {
+            ActiveControl = _status;
+            _folder.SelectionLength = 0;
             Task.Run(WatchLoop);
             if (_settings.DataDir.Length > 0) StartSession();
             else SetStatus("Choose your save folder to start.", Orange);
@@ -125,7 +127,8 @@ public sealed class MainForm : Form
         _banner.ForeColor = Bg;
         _push.Text = t ? "Preview push" : "Push now";
         var ready = _settings.DataDir.Length > 0;
-        foreach (var b in new[] { _pull, _push, _restore }) b.Enabled = ready && !_busy;
+        var free = ready && !_busy && _phase != Phase.GameRunning;
+        foreach (var b in new[] { _pull, _push, _restore }) b.Enabled = free;
         _choose.Enabled = !_busy;
         _trayTesting.Checked = t;
     }
@@ -186,6 +189,7 @@ public sealed class MainForm : Form
                     if (_phase == Phase.WaitingForGame && games.Count > 0)
                     {
                         _phase = Phase.GameRunning;
+                        Refresh_();
                         goneSince = DateTime.MinValue;
                         var names = string.Join(", ", games.Select(g => g.Name).Distinct());
                         Log("Game started (" + names + "). Waiting for it to close...");
@@ -224,6 +228,7 @@ public sealed class MainForm : Form
             {
                 Log("The game is already running (" + running[0].Name + "): not pulling now. Waiting for it to close...");
                 _phase = Phase.GameRunning;
+                Refresh_();
                 SetStatus("Game running. Waiting for it to close...", Pink);
                 return;
             }
