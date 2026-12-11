@@ -1,37 +1,77 @@
-# Xbox Save Sync
+<p align="center"><img src="docs/banner.png" alt="Xbox Save Sync" width="840"></p>
 
-A small Windows tray app that keeps your Xbox cloud save and your PC save in step, for **any larp or VIctory fork**: Larp (larpcity), VODKA, CNF, Larp-AMD, Darner, ReVIctory and others. It doesn't launch anything, so it works with whatever launcher you use this week.
+Xbox Save Sync keeps your Xbox cloud save and your PC save in step for any larp or VIctory fork. It pulls your Xbox save before you play, waits in the tray while you play, and sends your progress back to the Xbox when the game closes.
 
-1. Start **XboxSaveSync.exe** and choose your save folder once. You can pick the runner's folder, its `data` folder, or the `7952987A` / `saves` folder inside it.
-2. It **pulls** your Xbox cloud save into that folder.
-3. It hides in the tray and **waits** for the game. Start the game from any launcher.
-4. When the game closes, it **pushes** your progress back to the Xbox. In testing mode it doesn't push; it shows what a push *would* replace instead.
+<p align="center">
+  <a href="../../releases/latest"><b>Download XboxSaveSync.exe</b></a> ·
+  Windows 10 / 11 · no install
+</p>
 
-It then waits for the next session. Double-click the tray icon to open the window, or right-click it for Pull now, Push now, Testing mode and Exit.
+It doesn't launch anything, so it works with whatever launcher you use: Larp (LarpCity), VODKA, CNF, Larp-AMD, Darner, ReVIctory, Americas Launcher, or a fork that came out yesterday. It only needs to know which folder your saves are in.
+
+## How to use it
+1. Download **XboxSaveSync.exe** from [Releases](../../releases/latest) and run it. It's a single file with nothing to install.
+2. Click **Choose...** and pick your runner's folder, for example `D:\Larp`. Its `data` folder, or the `7952987A` / `saves` folder inside it, works too. This is only needed once.
+3. It **pulls** your Xbox save into that folder. First, on the Xbox, save, quit the game to the Home screen, and wait about a minute for the cloud to catch up.
+4. It hides in the tray. **Start the game from any launcher** and play.
+5. When the game closes, it **sends your progress back** to the Xbox. In testing mode it doesn't; it shows what it *would* send instead.
+
+It then waits for your next session. Double-click the tray icon to open the window, or right-click it for **Pull now**, **Push now**, **Testing mode** and **Exit**.
+
+<p align="center"><img src="docs/screenshot.png" alt="Xbox Save Sync pulling a save" width="560"></p>
 
 ## Testing mode (on by default)
-- Nothing is ever written to the Xbox. Pushes and Xbox-backup restores are refused before any connection is made, and the cloud is opened read-only.
-- After each session it reads the cloud and logs what a push would replace, and which safety checks would ask first. This lets you check it against your real account before trusting it.
-- Turning it off asks first. If the settings file is missing or unreadable, testing mode counts as on.
+Start with testing mode on. It is the default.
+- **Nothing is ever written to your Xbox.** Pushes and Xbox-backup restores are refused before any connection is made, and the cloud is opened read-only.
+- **After every session it shows what a push would do.** It reads your cloud saves and logs which slots it would replace, comparing the mission name, completion % and save time on each side. It also lists any safety check that would stop and ask you.
+- **Turn it off** once those previews match what you actually played. The app asks you to confirm. If the settings file is missing or unreadable, testing mode counts as on.
 
 ## Safety
-- **Pull** never replaces a newer PC save. When the PC copy is newer, the automatic pull is skipped. If the PC has progress that was never pushed, it asks first.
-- **Push** stops and asks if the Xbox copy is newer, if the Xbox saved since your last pull, or if you've never pulled.
-- The side being changed is backed up and the backup read back before anything is written. Use **Restore a backup...** to put one back.
-- Saves are copied as they are. The runners use the same save containers as the Xbox, so nothing is converted.
-- Sign-in goes through the **Xbox app** on this PC, signed in to your account. No password is typed here and no token is stored.
+- **A newer save is never silently overwritten.** Both copies of each slot are compared by the save time in their headers.
+  - *Pull*: if the PC copy is newer, the automatic pull is skipped. If the PC has progress you never pushed, it asks first.
+  - *Push*: it stops and asks if the Xbox copy is newer, if the Xbox saved since your last pull, or if you've never pulled.
+- **Backups first.** Whichever side is about to change is backed up and the backup read back before anything is written. **Restore a backup...** puts one back, and **Open backups** shows them all.
+- **Nothing is converted.** The runners use the same save containers as the Xbox, so files are copied as they are.
+- **No passwords.** Sign-in goes through the **Xbox app** on your PC, using the account it's signed in to. Nothing is typed here and no token is stored.
+- **It never touches a running game.** Pull, push and restore all wait until the game is closed.
+
+## Requirements
+- Windows 10 or 11.
+- The **Xbox app** from the Microsoft Store, signed in to the account you play on, with Gaming Services installed.
+- A larp or VIctory fork with a save folder (`...\data\7952987A\saves`).
 
 ## How it spots the game
-A program counts as the game when any of these is true:
-- its name is a known runner (larp, vodka, darner, victory, revictory, leila, foxhound);
+A running program counts as the game when any of these is true:
+- its name is a known runner: larp, vodka, darner, victory, revictory, leila or foxhound;
 - its command line names the game's exe;
-- it runs from the runner's folder (the folder above `data`).
+- it runs from inside your runner's folder.
 
-Launchers, shells and this app never count. A fork with an unusual exe name can be added as `GameProcess` in `%LOCALAPPDATA%\XboxSaveSync\settings.json`.
+Launchers, shells and this app never count, so closing a launcher doesn't trigger anything. For a fork with an unusual exe name, add it as `"GameProcess": "myfork"` in `%LOCALAPPDATA%\XboxSaveSync\settings.json`.
+
+## Troubleshooting
+| What you see | What to do |
+|---|---|
+| *Could not start inside the Xbox app* | Install the Xbox app and Gaming Services from the Microsoft Store, then sign in. |
+| *Sign in to the Xbox app...* | Open the Xbox app and sign in to the account you play on. |
+| *Not pulling: the PC save is newer* | Working as intended: your PC progress is kept. Use **Pull now** to replace it anyway (it's backed up first). |
+| *changed in the cloud while downloading* | The game is still running on your Xbox. Quit it to the Home screen and try again. |
+| Windows SmartScreen warns | The exe isn't code-signed. Click **More info → Run anyway**, and check it against `SHA256SUMS.txt` if you like. |
+| The game isn't noticed | Make sure the save folder is your runner's folder, or add its exe name as `GameProcess` (above). |
+
+Settings, the state of your last sync and the backups are in `%LOCALAPPDATA%\XboxSaveSync`.
+
+## Building it yourself
+```powershell
+dotnet run --project tests/Core                  # tests: simulated Xbox cloud, game detection
+dotnet publish src/SaveSync -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+```
+Pushing a `v*` tag makes GitHub Actions build the exe on Windows, run the tests, and run an end-to-end check of the real exe. That check pulls, notices a stand-in game start and close, and runs the testing-mode preview, at normal and 175% text sizes. It then publishes the release.
 
 ## Status
-- Tested by `tests/Core` (a simulated Xbox cloud) and by an end-to-end run of the real exe on GitHub's Windows machine. That run pulls, spots a stand-in runner starting and closing, and runs the testing-mode preview.
-- **Not yet run against the real Xbox cloud.** The cloud code follows Save Garage's, which players have used on Xbox. Keep testing mode on until the previews look right.
+- The sign-in, reading your cloud saves, game detection and the testing-mode preview have been used against a real Xbox account.
+- **Pushing to a real Xbox account is new.** It follows Save Garage's upload code, which players have used on Xbox, and passes against a simulated cloud. Keep testing mode on until the previews look right, and keep the backups.
 
 ## Credits and licence
-GPL-3.0. `assets/xbox/*.ps1` come from [Save Garage](https://github.com/NotHGM/save-garage) (engine/xbox_cloud/windows) by LotteWS, GPL-3.0, with only comment and message wording changed. The cloud protocol follows its storage.py and uploads.py. The save layout follows [larpcity/larp](https://github.com/larpcity/larp) `xgamesave.rs`. Export folders follow [ardax12/xbox-cloud-save-downloader](https://github.com/ardax12/xbox-cloud-save-downloader) (MIT).
+GPL-3.0. `src/SaveSync/assets/xbox/*.ps1` come from [Save Garage](https://github.com/NotHGM/save-garage) (engine/xbox_cloud/windows) by LotteWS, GPL-3.0, with only comment and message wording changed. The cloud protocol follows its storage.py and uploads.py, and the save-header offsets follow its xboxsave.py. The save layout follows [larpcity/larp](https://github.com/larpcity/larp) `xgamesave.rs`. Export folders follow [ardax12/xbox-cloud-save-downloader](https://github.com/ardax12/xbox-cloud-save-downloader) (MIT).
+
+This project is not affiliated with Microsoft, Xbox, or the game's developer or publisher. It doesn't include or download any game files.

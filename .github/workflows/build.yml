@@ -102,6 +102,5 @@ jobs:
         run: |
           $h = (Get-FileHash publish\XboxSaveSync.exe -Algorithm SHA256).Hash.ToLower()
           "$h  XboxSaveSync.exe" | Out-File -Encoding ascii publish\SHA256SUMS.txt
-          gh release create "${{ github.ref_name }}" publish\XboxSaveSync.exe publish\SHA256SUMS.txt --prerelease `
-            --title "Xbox Save Sync ${{ github.ref_name }}" `
-            --notes "Testing mode is ON by default: nothing is sent to the Xbox until you turn it off. Not code-signed: SmartScreen may warn (More info, Run anyway)."
+          gh release create "${{ github.ref_name }}" publish\XboxSaveSync.exe publish\SHA256SUMS.txt --latest `
+            --title "Xbox Save Sync ${{ github.ref_name }}" --notes-file RELEASE_NOTES.md

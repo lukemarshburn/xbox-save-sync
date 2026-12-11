@@ -244,6 +244,13 @@ public sealed class MainForm : Form
     /// <summary>Pull (unless the game is already running), then wait for the game.</summary>
     void StartSession()
     {
+        if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_settings.DataDir))) is null
+            && !Directory.Exists(Path.Combine(_settings.DataDir, SaveLayout.Title)))
+        {
+            SetStatus("The save folder is a whole drive. Choose your runner's folder.", Bad);
+            _phase = Phase.NoFolder;
+            return;
+        }
         if (!Directory.Exists(_settings.DataDir))
         {
             SetStatus("The save folder does not exist. Choose it again.", Bad);
@@ -363,6 +370,13 @@ public sealed class MainForm : Form
         if (_settings.DataDir.Length > 0 && Directory.Exists(_settings.DataDir)) dlg.InitialDirectory = _settings.DataDir;
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var data = RunnerFolders.DataDirFromPick(dlg.SelectedPath);
+        if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(data))) is null
+            && !Directory.Exists(Path.Combine(data, SaveLayout.Title)))
+        {
+            MessageBox.Show(this, $"{data} is a whole drive. Choose your runner's folder or its data folder instead " +
+                            "(for example D:\\Larp or D:\\Larp\\data).", "Xbox Save Sync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         if (!Directory.Exists(Path.Combine(data, SaveLayout.Title)) &&
             MessageBox.Show(this, $"{data}\n\nhas no {SaveLayout.Title} folder yet (the game has not saved here). Use it anyway? The pull will create it.",
                             "Xbox Save Sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
