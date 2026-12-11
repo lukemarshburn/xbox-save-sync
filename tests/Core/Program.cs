@@ -1,0 +1,480 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Xbox cloud saves, end to end against an in-memory fake of Connected Storage and the broker pipe (no network, no Xbox).
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using SaveSync.Core;
+
+const string Xuid = "2535400000000001";
+const string Scid = "00000000-0000-0000-0000-00007952987a";
+const string Pfn = "Publisher.Game_abc123";
+const long T0 = 1765000000;   // 2025-12-06
+
+var failures = 0;
+var passed = 0;
+void Test(string name, Action body)
+{
+    var env = new Env();
+    try { body.Invoke(); passed++; Console.WriteLine("ok   " + name); }
+    catch (Exception e) { failures++; Console.WriteLine("FAIL " + name + ": " + e); }
+}
+void Check(bool ok, string what)
+{
+    if (!ok) throw new Exception("check failed: " + what);
+}
+T Throws<T>(Action a) where T : Exception
+{
+    try { a(); }
+    catch (T e) { return e; }
+    throw new Exception("expected " + typeof(T).Name);
+}
+
+static byte[] Asav(long t, string title = "Mission", string slot = "SARC0015", float pct = 12.5f, string body = "")
+{
+    var b = new byte[0x170 + body.Length];
+    "ASAV"u8.CopyTo(b);
+    BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(4), 2);
+    BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0x20), (ulong)t);
+    Encoding.Unicode.GetBytes(title).CopyTo(b, 0x28);
+    Encoding.ASCII.GetBytes(slot).CopyTo(b, 0x128);
+    BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(0x158), pct);
+    Encoding.ASCII.GetBytes(body).CopyTo(b, 0x170);
+    return b;
+}
+
+// ------------------------------------------------------------------------------------------------ tests
+
+Test("layout names and manifest match Larp's xgamesave.rs", () =>
+{
+    Check(SaveLayout.ContainerDirName("SARC0015") == "SARC0015~f3ad35e1a05a7da0", "SARC0015 folder");
+    Check(SaveLayout.ContainerDirName("Save Game Data") == "Save%20Game%20Data~18c80d2c0fae875e", "escaped folder");
+    Check(SaveLayout.ContainerDirName("a b/é") == "a%20b%2F%C3%A9~db91ab7b5e9fb8bf", "utf-8 folder");
+    Check(Convert.ToHexString(SaveLayout.Manifest("SARC0015", "Autosave", new[] { "Save Game Data", "Save Game Header" })).ToLowerInvariant()
+          == "080000005341524330303135080000004175746f736176650e000000536176652047616d65204461746110000000536176652047616d6520486561646572", "manifest bytes");
+    Check(SaveLayout.ParseManifest(new byte[] { 9, 0, 0, 0, 1 }) is null, "truncated manifest");
+    Check(SaveLayout.VersionNumber("v12") == 12 && SaveLayout.VersionNumber("v012") is null && SaveLayout.VersionNumber("v1.new") is null, "version names");
+});
+
+Test("save header: time, title, slot, percent", () =>
+{
+    var h = SaveHeader.Read(new Dictionary<string, byte[]> { ["Save Game Data"] = Asav(T0, "Hush Money", "SARC0003", 41.25f) })!;
+    Check(h.Time == T0 && h.Title == "Hush Money" && h.Slot == "SARC0003" && h.Percent == 41.25f, "fields");
+    Check(SaveHeader.Read(new Dictionary<string, byte[]> { ["Save Game Data"] = Asav(5) })!.Time is null, "implausible time ignored");
+    Check(SaveHeader.Read(new Dictionary<string, byte[]> { ["Save Game Data"] = "nope"u8.ToArray() }) is null, "not a save");
+});
+
+Test("upload addresses are checked", () =>
+{
+    XboxStorage.CheckBlobUrl("https://acct01.blob.core.windows.net/c/x?sv=1&sig=a");
+    foreach (var bad in new[] { "http://acct01.blob.core.windows.net/c", "https://evil.com/c", "https://u@acct01.blob.core.windows.net/c",
+                                "https://acct01.blob.core.windows.net/c/../d", "https://acct01.blob.core.windows.net:8443/c",
+                                "https://acct01.blob.core.windows.net/c/%2e%2e/d" })
+        Throws<XboxSaveException>(() => XboxStorage.CheckBlobUrl(bad));
+});
+
+Test("a read-only connection refuses every write before it is sent", () =>
+{
+    var env = new Env();
+    var b = new FakeBroker(env.Cloud);
+    var s = new XboxStorage(b, Scid, Pfn, writable: false, direct: b.Direct);
+    Throws<XboxReadOnlyException>(() => s.AcquireLock());
+    Throws<XboxReadOnlyException>(() => s.UploadAtom(Guid.NewGuid().ToString(), new byte[] { 1 }));
+    Throws<XboxReadOnlyException>(() => s.Call("PUT", "/savedgames/x"));
+    Check(env.Cloud.Requests.Count == 0, "nothing reached the cloud");
+});
+
+Test("pull writes the runner layout, reads only, skips settings, and is idempotent", () =>
+{
+    var env = new Env();
+    var msg = env.Sync().Pull();
+    Check(msg.Contains("SARC0015") && msg.Contains("Player"), "pulled " + msg);
+    Check(env.Cloud.Requests.All(r => r.Method == "GET"), "a pull must only read the cloud");
+    var root = Path.Combine(env.Saves, "0009000000000001", Scid);
+    var dir = Path.Combine(root, "SARC0015~f3ad35e1a05a7da0", "v1");
+    Check(File.ReadAllBytes(Path.Combine(dir, "0")).SequenceEqual(env.Cloud.Blobs("SARC0015")["Save Game Data"]), "blob 0 is Save Game Data");
+    Check(File.ReadAllBytes(Path.Combine(dir, "1")).SequenceEqual(env.Cloud.Blobs("SARC0015")["Save Game Header"]), "blob 1 is the header");
+    Check(SaveLayout.ParseManifest(File.ReadAllBytes(Path.Combine(dir, "manifest")))!.SequenceEqual(new[] { "SARC0015", "Autosave", "Save Game Data", "Save Game Header" }), "manifest");
+    Check(!Directory.Exists(Path.Combine(root, SaveLayout.ContainerDirName("SettingsProfileSettings"))), "settings skipped");
+    Check(env.Sync().Pull().Contains("already has"), "second pull changes nothing");
+});
+
+Test("pull refuses to overwrite unpushed PC progress, then backs up before a forced pull", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    env.WritePc("SARC0002", new() { ["Save Game Data"] = Asav(T0, body: "PC-PLAYED"), ["Save Game Header"] = new byte[296] });
+    env.Cloud.Put("SARC0002", new() { ["Save Game Data"] = Asav(T0, body: "XBOX"), ["Save Game Header"] = new byte[296] });
+    var e = Throws<NeedsConfirmException>(() => env.Sync().Pull());
+    Check(e.Message.Contains("not pushed"), e.Message);
+    env.Sync().Pull(force: true);
+    Check(Directory.EnumerateFiles(Path.Combine(env.App, "backups"), "pc-saves-before-pull-*.zip").Any(), "PC backup made");
+    Check(env.ReadPc("SARC0002")["Save Game Data"].SequenceEqual(env.Cloud.Blobs("SARC0002")["Save Game Data"]), "pulled");
+});
+
+Test("pull stops when the PC copy is newer; skipIfPcNewer never overwrites", () =>
+{
+    var env = new Env();
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0, "Hush Money"), ["Save Game Header"] = "H1"u8.ToArray() });
+    env.Sync().Pull();
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0 - 3600, "Older", body: "x0"), ["Save Game Header"] = "H0"u8.ToArray() });
+    var e = Throws<NeedsConfirmException>(() => env.Sync().Pull());
+    Check(e.Message.Contains("PC copy is NEWER"), e.Message);
+    var before = env.Snapshot();
+    foreach (var force in new[] { false, true })
+    {
+        Check(env.Sync().Pull(force: force, skipIfPcNewer: true).Contains("PC save is newer"), "skip message");
+        Check(env.Snapshot().SequenceEqual(before), "nothing written");
+    }
+});
+
+Test("testing mode refuses a push before connecting", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    env.Connects = 0;
+    Throws<TestingModeException>(() => env.Sync().Push());
+    Throws<TestingModeException>(() => env.Sync().Push(testing: true, force: true));
+    Check(env.Connects == 0 && env.Cloud.Requests.Count(r => r.Method != "GET") == 0, "no connection, no write");
+});
+
+Test("push after pull uploads only the changed save and reads it back", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    var played = Asav(T0 + 600, "Next Mission", body: "PLAYED-ON-PC");
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = played, ["Save Game Header"] = env.Cloud.Blobs("SARC0015")["Save Game Header"] });
+    var etagBefore = env.Cloud.Containers["SARC0015,savedGame"].Etag;
+    var msg = env.Sync().Push(testing: false);
+    Check(msg.Contains("Pushed"), msg);
+    Check(env.Cloud.Blobs("SARC0015")["Save Game Data"].SequenceEqual(played), "cloud has the PC save");
+    Check(env.Cloud.Containers["SARC0015,savedGame"].Etag != etagBefore, "container updated");
+    Check(env.Cloud.Lock is null, "lock released");
+    Check(env.Cloud.Requests.Count(r => r.Method == "PUT" && r.Url.Contains("/savedgames/")) == 1, "one container replaced");
+    Check(Directory.EnumerateDirectories(Path.Combine(env.App, "backups"), "cloud-before-push-*").Any(), "cloud backup made");
+    Check(env.Sync().Push(testing: false).Contains("Nothing to push"), "second push does nothing");
+});
+
+Test("push stops when the Xbox copy is newer, force goes ahead", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 100, body: "PC"), ["Save Game Header"] = env.Cloud.Blobs("SARC0015")["Save Game Header"] });
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 9000, body: "XBOX-LATER"), ["Save Game Header"] = env.Cloud.Blobs("SARC0015")["Save Game Header"] });
+    var e = Throws<NeedsConfirmException>(() => env.Sync().Push(testing: false));
+    Check(e.Message.Contains("Xbox copy is NEWER"), e.Message);
+    Check(env.Cloud.Lock is null, "lock released after the stop");
+    env.Sync().Push(testing: false, force: true);
+    Check(Encoding.ASCII.GetString(env.Cloud.Blobs("SARC0015")["Save Game Data"]).EndsWith("PC"), "forced push");
+});
+
+Test("a first push with no pull asks first", () =>
+{
+    var env = new Env();
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 100, body: "FROM-SAVE-GARAGE"), ["Save Game Header"] = new byte[296] });
+    var e = Throws<NeedsConfirmException>(() => env.Sync().Push(testing: false));
+    Check(e.Message.Contains("no pull yet"), e.Message);
+    env.Sync().Push(testing: false, force: true);
+    Check(Encoding.ASCII.GetString(env.Cloud.Blobs("SARC0015")["Save Game Data"]).EndsWith("FROM-SAVE-GARAGE"), "pushed");
+});
+
+Test("restore a PC backup after a forced pull", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    var mine = Asav(T0 + 500, body: "MINE");
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = mine, ["Save Game Header"] = env.Cloud.Blobs("SARC0015")["Save Game Header"] });
+    env.Sync().Pull(force: true);
+    var backup = env.Sync().ListBackups().First(b => !b.IsCloud);
+    Throws<NeedsConfirmException>(() => env.Sync().Restore(backup.Path));
+    env.Sync().Restore(backup.Path, force: true);
+    Check(env.ReadPc("SARC0015")["Save Game Data"].SequenceEqual(mine), "restored");
+});
+
+Test("an Xbox backup cannot be restored in testing mode", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    var cloudBackup = env.Sync().ListBackups().First(b => b.IsCloud);
+    Throws<TestingModeException>(() => env.Sync().Restore(cloudBackup.Path));
+    Check(XboxSaveSync.ReadCloudBackup(cloudBackup.Path)["SARC0015"]["Save Game Data"].SequenceEqual(env.Cloud.Blobs("SARC0015")["Save Game Data"]), "backup readable");
+});
+
+Test("pull from an xbox-cloud-save-downloader export folder", () =>
+{
+    var env = new Env();
+    var exp = Path.Combine(env.Tmp, "export");
+    Directory.CreateDirectory(Path.Combine(exp, "raw_atoms"));
+    var blobs = new JsonArray();
+    foreach (var (name, c) in env.Cloud.Containers)
+    {
+        var atoms = new JsonArray();
+        foreach (var (bn, id) in c.Atoms)
+        {
+            var bare = id.Split(',')[0];
+            File.WriteAllBytes(Path.Combine(exp, "raw_atoms", bare), env.Cloud.Atoms[bare]);
+            atoms.Add(new JsonObject { ["atom_name"] = bn, ["atom_id"] = id, ["raw_relative_path"] = "raw_atoms/" + bare, ["sha256"] = SaveLayout.Sha(env.Cloud.Atoms[bare]) });
+        }
+        blobs.Add(new JsonObject { ["file_name"] = name, ["display_name"] = c.Display, ["etag"] = c.Etag, ["atoms"] = atoms });
+    }
+    File.WriteAllText(Path.Combine(exp, "export_manifest.json"), new JsonObject { ["title_id"] = "2035456122", ["xuid"] = Xuid, ["scid"] = Scid, ["pfn"] = Pfn, ["blobs"] = blobs }.ToJsonString());
+    env.Sync().Pull(exportFolder: exp);
+    Check(env.ReadPc("SARC0002")["Save Game Data"].SequenceEqual(env.Cloud.Blobs("SARC0002")["Save Game Data"]), "pulled from export");
+    Check(env.Cloud.Requests.Count == 0, "no cloud access");
+});
+
+Test("an existing save folder with another user id is used as it is", () =>
+{
+    var env = new Env();
+    var odd = Path.Combine(env.Saves, "0009000000000042", "00000000-0000-0000-0000-00007952987a");
+    Directory.CreateDirectory(odd);
+    Check(new RunnerSaves(env.Saves, Scid).Root == odd, "existing folder kept");
+});
+
+Test("the game running blocks pull and push", () =>
+{
+    var env = new Env();
+    var sync = new XboxSaveSync(env.Saves, _ => { }, () => true, env.App, env.Connect);
+    Throws<XboxSaveException>(() => sync.Pull());
+    Throws<XboxSaveException>(() => sync.Push(testing: false));
+});
+
+Test("VODKA's data folder is read from its launcher-config.json", () =>
+{
+    var env = new Env();
+    var appData = Path.Combine(env.Tmp, "Roaming");
+    var installed = Path.Combine(appData, "app.skuza.vodka");
+    Directory.CreateDirectory(installed);
+    Check(RunnerFolders.VodkaDataDir("", Path.Combine(env.Tmp, "nothing"), _ => null) is null, "not installed");
+    // dataDir saved by VODKA wins
+    var mine = Path.Combine(env.Tmp, "VodkaData");
+    File.WriteAllText(Path.Combine(installed, "launcher-config.json"), new JsonObject { ["paths"] = new JsonObject { ["dataDir"] = mine } }.ToJsonString());
+    Check(RunnerFolders.VodkaDataDir("", appData, _ => null) == mine, "saved dataDir");
+    // empty dataDir: LARP_DATA_DIR, then <game>\data if present, then <launcher folder>\data
+    var game = Path.Combine(env.Tmp, "Game");
+    File.WriteAllText(Path.Combine(installed, "launcher-config.json"), new JsonObject { ["paths"] = new JsonObject { ["dataDir"] = "", ["gameDir"] = game } }.ToJsonString());
+    Check(RunnerFolders.VodkaDataDir("", appData, k => k == "LARP_DATA_DIR" ? @"D:\env" : null) == @"D:\env", "LARP_DATA_DIR");
+    Check(RunnerFolders.VodkaDataDir("", appData, _ => null) == Path.Combine(installed, "data"), "launcher folder data");
+    Directory.CreateDirectory(Path.Combine(game, "data"));
+    Check(RunnerFolders.VodkaDataDir("", appData, _ => null) == Path.Combine(game, "data"), "game folder data");
+    // a portable VODKA the user picked wins over the installed one
+    var portable = Path.Combine(env.Tmp, "VODKA-portable");
+    Directory.CreateDirectory(portable);
+    File.WriteAllText(Path.Combine(portable, "launcher-config.json"), "{\"paths\":{}}");
+    Check(RunnerFolders.VodkaDataDir(portable, appData, _ => null) == Path.Combine(portable, "data"), "portable");
+});
+
+Test("a picked folder becomes the data folder", () =>
+{
+    var env = new Env();
+    var larp = Path.Combine(env.Tmp, "Larp");
+    var data = Path.Combine(larp, "data");
+    Check(RunnerFolders.DataDirFromPick(larp) == data, "runner folder");
+    Check(RunnerFolders.DataDirFromPick(data) == data, "data folder");
+    Check(RunnerFolders.DataDirFromPick(Path.Combine(data, "7952987A")) == data, "title folder");
+    Check(RunnerFolders.DataDirFromPick(Path.Combine(data, "7952987A", "saves")) == data, "saves folder");
+});
+
+Test("game detection: known runners, game exe on the command line, runner folder; never launchers or shells", () =>
+{
+    var data = Path.Combine(Path.GetTempPath(), "Larp", "data");
+    var root = Path.GetDirectoryName(data)!;
+    bool Is(string name, string? path = null, string? cmd = null, string extra = "") => GameDetect.IsGame(new ProcInfo(10, name, path, cmd), data, extra, 1);
+    foreach (var n in new[] { "larp.exe", "vodka.exe", "Darner.exe", "victory", "revictory.exe", "game_scarlett_master.exe" }) Check(Is(n), n);
+    Check(Is("anyfork.exe", cmd: "\"D:\\x\\anyfork.exe\" run \"D:\\Game\\game_scarlett_master.exe\" --execute"), "game exe in the command line");
+    Check(Is("whatever.exe", path: Path.Combine(root, "bin", "whatever.exe")), "runs from the runner folder");
+    Check(Is("myfork.exe", extra: "MyFork.exe"), "user's extra name");
+    Check(!Is("vodka-launcher.exe", path: Path.Combine(root, "vodka-launcher.exe")), "launcher in the runner folder");
+    Check(!Is("AmericasLauncher.exe", cmd: "game_scarlett_master.exe"), "launcher with the game in its args");
+    Check(!Is("powershell.exe", cmd: "-File launch.ps1 game_scarlett_master.exe"), "shell");
+    Check(!Is("chrome.exe", path: @"C:\Program Files\Google\chrome.exe"), "unrelated");
+    Check(!GameDetect.IsGame(new ProcInfo(1, "larp.exe", null, null), data, "", 1), "this program");
+    Check(GameDetect.RunnerRoot(@"C:\data") is null || !OperatingSystem.IsWindows(), "a drive root is never the runner folder");
+});
+
+Test("testing mode preview after a game: reads only and says what a push would replace", () =>
+{
+    var env = new Env();
+    env.Sync().Pull();
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 600, "Next Mission", body: "PLAYED"), ["Save Game Header"] = env.Cloud.Blobs("SARC0015")["Save Game Header"] });
+    var before = env.Cloud.Containers["SARC0015,savedGame"].Etag;
+    env.Cloud.Requests.Clear();
+    var msg = env.Sync().PushPreview();
+    Check(msg.Contains("would replace SARC0015") && msg.Contains("Nothing was sent"), msg);
+    Check(env.Cloud.Requests.All(r => r.Method == "GET"), "read only");
+    Check(env.Cloud.Containers["SARC0015,savedGame"].Etag == before, "cloud unchanged");
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 9000, body: "XBOX"), ["Save Game Header"] = env.Cloud.Blobs("SARC0015")["Save Game Header"] });
+    Check(env.Sync().PushPreview().Contains("Xbox copy is newer"), "would ask when the Xbox is newer");
+});
+
+Console.WriteLine($"{passed} passed, {failures} failed");
+return failures == 0 ? 0 : 1;
+
+// ------------------------------------------------------------------------------------------------ fakes
+
+sealed class FakeContainer
+{
+    public string Display = "";
+    public string Etag = "";
+    public Dictionary<string, string> Atoms = new();
+}
+
+sealed class FakeCloud
+{
+    public Dictionary<string, byte[]> Atoms = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<(string, string), byte[]> Blocks = new();
+    public Dictionary<string, FakeContainer> Containers = new();
+    public List<(string Method, string Url)> Requests = new();
+    public string? Lock;
+    int _n;
+
+    public string NextEtag() => "\"" + (++_n) + "\"";
+
+    public void Put(string name, Dictionary<string, byte[]> blobs, string? display = null)
+    {
+        var ids = new Dictionary<string, string>();
+        foreach (var (bn, data) in blobs)
+        {
+            var id = Guid.NewGuid().ToString("D").ToUpperInvariant();
+            Atoms[id] = data;
+            ids[bn] = id + ",binary";
+        }
+        var old = Containers.GetValueOrDefault(name + ",savedGame");
+        Containers[name + ",savedGame"] = new FakeContainer { Display = display ?? old?.Display ?? name, Etag = NextEtag(), Atoms = ids };
+    }
+
+    public Dictionary<string, byte[]> Blobs(string name) =>
+        Containers[name + ",savedGame"].Atoms.ToDictionary(kv => kv.Key, kv => Atoms[kv.Value.Split(',')[0]]);
+}
+
+sealed class FakeBroker : IXboxBroker
+{
+    const string Xuid = "2535400000000001";
+    const string Scid = "00000000-0000-0000-0000-00007952987a";
+    const string Pfn = "Publisher.Game_abc123";
+    readonly FakeCloud _c;
+    public FakeBroker(FakeCloud cloud) => _c = cloud;
+    public string Xuid_ => Xuid;
+    string IXboxBroker.Xuid => Xuid;
+    public string Gamertag => "Tester";
+    public void Dispose() { }
+
+    static JsonObject Ok(JsonNode? obj = null, int status = 200, string? etag = null)
+    {
+        var raw = obj is null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(obj.ToJsonString());
+        var h = new JsonObject();
+        if (etag is not null) h["ETag"] = etag;
+        return new JsonObject { ["status"] = status, ["headers"] = h, ["body_base64"] = Convert.ToBase64String(raw) };
+    }
+
+    static Dictionary<string, string> ParseQuery(string q) => q.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+        .Select(p => p.Split('=', 2)).ToDictionary(p => Uri.UnescapeDataString(p[0]), p => p.Length > 1 ? Uri.UnescapeDataString(p[1]) : "");
+
+    public JsonObject Exchange(JsonObject p)
+    {
+        var method = p["method"]!.ToString();
+        var url = p["url"]!.ToString();
+        var body = Convert.FromBase64String(p["body_base64"]?.ToString() ?? "");
+        var h = p["headers"]!.AsObject();
+        string H(string k) => h[k]?.ToString() ?? "";
+        _c.Requests.Add((method, url));
+        var u = new Uri(url);
+        var q = ParseQuery(u.Query);
+        if (u.Host == "titlehub.xboxlive.com")
+            return Ok(new JsonObject { ["titles"] = new JsonArray(new JsonObject { ["titleId"] = "1", ["name"] = "Other" },
+                new JsonObject { ["titleId"] = "2035456122", ["name"] = "Game", ["pfn"] = Pfn, ["serviceConfigId"] = Scid }) });
+        var root = $"/connectedstorage/users/xuid({Xuid})/scids/{Scid}";
+        var path = u.AbsolutePath;
+        if (!path.StartsWith(root) || H("x-xbl-pfn") != Pfn || H("x-xbl-contract-version") != "107") throw new Exception("bad request " + url);
+        var rest = Uri.UnescapeDataString(path[root.Length..]);
+        if (_c.Lock is not null && method != "GET" && H("x-xbl-lock-ext") != _c.Lock && !rest.StartsWith("/lock"))
+            return Ok(new JsonObject { ["code"] = "locked" }, 409);
+        if (rest == "" && method == "GET")
+            return Ok(new JsonObject { ["blobs"] = new JsonArray(_c.Containers.Select(kv => (JsonNode)new JsonObject
+                { ["fileName"] = kv.Key, ["displayName"] = kv.Value.Display, ["etag"] = kv.Value.Etag }).ToArray()), ["pagingInfo"] = new JsonObject() });
+        if (rest == "/lock")
+        {
+            if (method == "PUT") { _c.Lock = H("x-xbl-lock-ext"); return Ok(new JsonObject()); }
+            _c.Lock = null;
+            return Ok(null, 204);
+        }
+        var m = Regex.Match(rest, "^/atoms/([0-9A-F-]{36})$");
+        if (m.Success && method == "POST")
+        {
+            if (q.ContainsKey("commit"))
+            {
+                var ids = JsonNode.Parse(body)!["blockIds"]!.AsArray().Select(x => x!.ToString());
+                _c.Atoms[m.Groups[1].Value] = ids.SelectMany(i => { var b = _c.Blocks[(m.Groups[1].Value, i)]; _c.Blocks.Remove((m.Groups[1].Value, i)); return b; }).ToArray();
+                return Ok(null, 204);
+            }
+            return Ok(new JsonObject { ["blobUri"] = $"https://fakeacct01.blob.core.windows.net/c/{m.Groups[1].Value}?sv=1&sig=x" }, 201);
+        }
+        m = Regex.Match(rest, "^/savedgames/([^/]+)$");
+        if (m.Success && method == "PUT")
+        {
+            var cont = _c.Containers[m.Groups[1].Value + ",savedGame"];
+            if (H("if-match") != cont.Etag) return Ok(new JsonObject { ["code"] = "precondition" }, 412);
+            var atoms = JsonNode.Parse(body)!["atoms"]!.AsArray().ToDictionary(a => a!["name"]!.ToString(), a => a!["atom"]!.ToString() + ",binary");
+            if (!atoms.Values.All(a => _c.Atoms.ContainsKey(a.Split(',')[0]))) throw new Exception("unknown atom");
+            cont.Atoms = atoms;
+            cont.Etag = _c.NextEtag();
+            cont.Display = q["displayName"];
+            return Ok();
+        }
+        if (method == "GET" && _c.Containers.TryGetValue(rest[1..], out var c))
+        {
+            var o = new JsonObject();
+            foreach (var (k, v) in c.Atoms) o[k] = v;
+            return Ok(new JsonObject { ["atoms"] = o }, etag: c.Etag);
+        }
+        m = Regex.Match(rest, "^/([0-9A-Fa-f-]{36}),binary$");
+        if (m.Success && method == "GET")
+            return new JsonObject { ["status"] = 200, ["headers"] = new JsonObject(), ["body_base64"] = Convert.ToBase64String(_c.Atoms[m.Groups[1].Value]) };
+        return Ok(new JsonObject { ["code"] = "notfound" }, 404);
+    }
+
+    public XboxResponse Direct(string method, string url, Dictionary<string, string> headers, byte[] body)
+    {
+        XboxStorage.CheckBlobUrl(url);
+        var u = new Uri(url);
+        _c.Blocks[(u.AbsolutePath.Split('/')[^1], ParseQuery(u.Query)["blockid"])] = body;
+        return new XboxResponse(201, new(), Array.Empty<byte>());
+    }
+}
+
+sealed class Env
+{
+    public readonly string Tmp = Path.Combine(Path.GetTempPath(), "xboxsaves-test-" + Guid.NewGuid().ToString("N"));
+    public string Saves => Path.Combine(Tmp, "Larp", "data", "7952987A", "saves");
+    public string App => Path.Combine(Tmp, "app");
+    public FakeCloud Cloud = new();
+    public int Connects;
+
+    public Env()
+    {
+        Directory.CreateDirectory(Path.Combine(Tmp, "Larp", "data", "7952987A", "storage"));
+        Cloud.Put("SARC0015", new() { ["Save Game Data"] = Enumerable.Repeat((byte)'A', 20000).ToArray(), ["Save Game Header"] = Enumerable.Repeat((byte)'H', 296).ToArray() }, "Autosave");
+        Cloud.Put("SARC0002", new() { ["Save Game Data"] = Enumerable.Repeat((byte)'M', 12000).ToArray(), ["Save Game Header"] = Enumerable.Repeat((byte)'h', 296).ToArray() });
+        Cloud.Put("Player", new() { ["data"] = "profile"u8.ToArray() });
+        Cloud.Put("SettingsProfileSettings", new() { ["data"] = "console settings"u8.ToArray() });
+    }
+
+    public (IXboxBroker, XboxStorage, CloudMeta) Connect(string xuid, bool writable)
+    {
+        Connects++;
+        var b = new FakeBroker(Cloud);
+        var t = XboxStorage.Discover(b);
+        return (b, new XboxStorage(b, t.Scid, t.Pfn, writable, b.Direct), new CloudMeta(((IXboxBroker)b).Xuid, t.Scid, t.Pfn));
+    }
+
+    public XboxSaveSync Sync() => new(Saves, _ => { }, () => false, App, Connect);
+
+    public void WritePc(string name, Dictionary<string, byte[]> blobs) =>
+        new RunnerSaves(Saves, "00000000-0000-0000-0000-00007952987a").Write(name, name, blobs.Select(kv => (kv.Key, kv.Value)).ToList());
+
+    public Dictionary<string, byte[]> ReadPc(string name) => new RunnerSaves(Saves, "00000000-0000-0000-0000-00007952987a").Containers()[name].Read();
+
+    public List<string> Snapshot() => Directory.EnumerateFiles(Path.Combine(Tmp, "Larp"), "*", SearchOption.AllDirectories)
+        .Order().Select(p => p + ":" + SaveLayout.Sha(File.ReadAllBytes(p))).ToList();
+}

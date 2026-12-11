@@ -1,0 +1,98 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Tests (fake Xbox cloud, game detection)
+        run: dotnet run --project tests/Core/Core.csproj -c Release
+
+      - name: Publish XboxSaveSync.exe
+        run: >
+          dotnet publish src/SaveSync/SaveSync.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -o publish
+
+      - name: End to end - pull, wait for the game, game closes, testing-mode preview
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          New-Item -ItemType Directory -Force screenshots | Out-Null
+          $larp = Join-Path $env:RUNNER_TEMP 'Larp'
+          New-Item -ItemType Directory -Force "$larp\data\7952987A\saves", "$larp\bin" | Out-Null
+          $cfg = Join-Path $env:LOCALAPPDATA 'XboxSaveSync'
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          # a saved folder and NO testing-mode setting: testing mode must come up on
+          @{ DataDir = "$larp\data" } | ConvertTo-Json | Set-Content "$cfg\settings.json"
+          $p = Start-Process publish\XboxSaveSync.exe -ArgumentList '--stay-open' -PassThru
+          $win = $null
+          for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+          if (-not $win) { throw 'no window' }
+          function El($id) { $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), $id)) }
+          function Status { (El 'StatusText').Current.Name }
+          function LogText { (El 'LogBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
+          function Shot($name) {
+            $r = $win.Current.BoundingRectangle
+            $bmp = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bmp.Size)
+            $bmp.Save("screenshots\$name.png")
+          }
+          function WaitFor($what, $test) {
+            for ($i = 0; $i -lt 60; $i++) { if (& $test) { return }; Start-Sleep 1 }
+            Shot "fail-$what"; Write-Host (LogText); throw "timed out waiting for: $what (status: $(Status))"
+          }
+          if (-not (El 'TestingBox').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') { throw 'testing mode is not on by default' }
+          # no Xbox app here: the pull fails, and the app must still go on to wait for the game
+          WaitFor 'waiting' { (Status) -like 'Waiting for the game*' }
+          Shot '1-waiting'
+          # a stand-in runner: any exe copied to Larp\bin\larp.exe
+          Copy-Item "$env:SystemRoot\System32\ping.exe" "$larp\bin\larp.exe"
+          $game = Start-Process "$larp\bin\larp.exe" -ArgumentList '-n','300','127.0.0.1' -PassThru -WindowStyle Hidden
+          WaitFor 'game running' { (Status) -like 'Game running*' }
+          Shot '2-game-running'
+          Stop-Process -Id $game.Id -Force
+          WaitFor 'preview after close' { (LogText) -match 'PUSH PREVIEW' -and (Status) -like 'Waiting for the game*' }
+          Shot '3-after-game'
+          $log = LogText
+          Write-Host $log
+          if ($log -match '=== PUSH to Xbox') { throw 'a real push ran in testing mode' }
+          if ((Get-Content "$cfg\settings.json" -Raw) -match '"TestingMode":\s*false') { throw 'testing mode was turned off' }
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/*.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XboxSaveSync
+          path: publish/XboxSaveSync.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $h = (Get-FileHash publish\XboxSaveSync.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  XboxSaveSync.exe" | Out-File -Encoding ascii publish\SHA256SUMS.txt
+          gh release create "${{ github.ref_name }}" publish\XboxSaveSync.exe publish\SHA256SUMS.txt --prerelease `
+            --title "Xbox Save Sync ${{ github.ref_name }}" `
+            --notes "Testing mode is ON by default: nothing is sent to the Xbox until you turn it off. Not code-signed: SmartScreen may warn (More info, Run anyway)."

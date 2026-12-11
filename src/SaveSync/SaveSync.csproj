@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>XboxSaveSync</AssemblyName>
+    <RootNamespace>SaveSync</RootNamespace>
+    <Version>0.1.0</Version>
+    <ApplicationIcon>assets\icon.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <!-- Save Garage's Xbox app broker scripts (LotteWS, GPL-3.0), written to a temp folder when used. -->
+    <EmbeddedResource Include="assets\xbox\*.ps1" LogicalName="xbox/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
