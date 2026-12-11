@@ -39,44 +39,60 @@ public sealed class MainForm : Form
         Name = "MainForm";
         BackColor = Bg;
         ForeColor = Fg;
-        Font = new Font("Segoe UI", 9.5f);
-        ClientSize = new Size(720, 560);
-        MinimumSize = new Size(640, 480);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        Font = F(9.5f);
+        ClientSize = new Size((int)(760 * Scale_), (int)(600 * Scale_));
+        MinimumSize = new Size((int)(560 * Scale_), (int)(460 * Scale_));
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-        var title = new Label { Text = "Xbox Save Sync", Font = new Font("Segoe UI", 18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Location = new Point(16, 12) };
-        var sub = new Label { Text = "Any larp / VIctory fork: pulls your Xbox save, waits for the game to close, sends your progress back.", AutoEllipsis = true,
-                              ForeColor = Muted, AutoSize = false, Location = new Point(18, 50), Size = new Size(680, 20), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        // Everything sits in auto-sizing layout panels, so larger Windows text (125-200% scaling) pushes things down
+        // instead of overlapping. XBOXSAVESYNC_FONT_SCALE enlarges the text the same way, for the build's screenshot check.
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(16, 10, 16, 14), BackColor = Bg };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var lbl = new Label { Text = "Save folder:", AutoSize = true, Location = new Point(16, 84) };
-        _folder.Name = "FolderBox"; _folder.ReadOnly = true; _folder.Location = new Point(100, 80); _folder.Size = new Size(490, 24);
-        _folder.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; Field_(_folder);
-        Btn(_choose, "ChooseButton", "Choose...", new Point(600, 78), 104, Choose_Click); _choose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var title = new Label { Text = "Xbox Save Sync", Font = F(18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+        var sub = Wrap("Any larp / VIctory fork: pulls your Xbox save, waits for the game to close, sends your progress back.", Muted);
+
+        var folderRow = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 6) };
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var lbl = new Label { Text = "Save folder:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
+        _folder.Name = "FolderBox"; _folder.ReadOnly = true; _folder.Dock = DockStyle.Fill; _folder.Margin = new Padding(0, 2, 8, 0); Field_(_folder);
+        Btn(_choose, "ChooseButton", "Choose...", Choose_Click); _choose.Anchor = AnchorStyles.Right; _choose.Margin = Padding.Empty;
+        folderRow.Controls.Add(lbl, 0, 0); folderRow.Controls.Add(_folder, 1, 0); folderRow.Controls.Add(_choose, 2, 0);
 
         _testing.Name = "TestingBox"; _testing.Text = "Testing mode: never send anything to the Xbox"; _testing.AutoSize = true;
-        _testing.Location = new Point(16, 114); _testing.Checked = _settings.TestingMode; _testing.Click += Testing_Click;
-        _banner.Name = "Banner"; _banner.Location = new Point(16, 142); _banner.Size = new Size(688, 28); _banner.TextAlign = ContentAlignment.MiddleLeft;
-        _banner.Padding = new Padding(8, 0, 0, 0); _banner.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold); _banner.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _testing.Checked = _settings.TestingMode; _testing.Click += Testing_Click; _testing.Margin = new Padding(0, 4, 0, 6);
+        _banner.Name = "Banner"; _banner.AutoSize = true; _banner.Dock = DockStyle.Fill; _banner.Padding = new Padding(8, 5, 8, 5);
+        _banner.Font = F(9.5f, FontStyle.Bold); _banner.Margin = new Padding(0, 0, 0, 10);
 
-        _status.Name = "StatusText"; _status.Location = new Point(16, 180); _status.Size = new Size(688, 30);
-        _status.Font = new Font("Segoe UI", 13f, FontStyle.Bold); _status.ForeColor = Teal; _status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _status.Name = "StatusText"; _status.AutoSize = true; _status.Dock = DockStyle.Fill; _status.Font = F(13f, FontStyle.Bold);
+        _status.ForeColor = Teal; _status.Margin = new Padding(0, 0, 0, 8);
 
-        Btn(_pull, "PullButton", "Pull now", new Point(16, 218), 110, (_, _) => Manual("PULL", () => DoPull(interactive: true)));
-        Btn(_push, "PushButton", "Push now", new Point(134, 218), 170, (_, _) => Manual("PUSH", () => DoPush(interactive: true)));
-        Btn(_restore, "RestoreButton", "Restore a backup...", new Point(312, 218), 150, Restore_Click);
-        Btn(_backups, "BackupsButton", "Open backups", new Point(470, 218), 120, (_, _) => Open(Path.Combine(Settings.Folder, "backups")));
+        var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0, 0, 0, 6) };
+        Btn(_pull, "PullButton", "Pull now", (_, _) => Manual("PULL", () => DoPull(interactive: true)));
+        Btn(_push, "PushButton", "Preview push", (_, _) => Manual("PUSH", () => DoPush(interactive: true)));
+        Btn(_restore, "RestoreButton", "Restore a backup...", Restore_Click);
+        Btn(_backups, "BackupsButton", "Open backups", (_, _) => Open(Path.Combine(Settings.Folder, "backups")));
         _pull.BackColor = Pink; _pull.FlatAppearance.BorderColor = Pink;
+        buttons.Controls.AddRange(new Control[] { _pull, _push, _restore, _backups });
 
-        var tip = new Label { Text = "Before pulling: save on the Xbox, quit the game to the Home screen and wait about a minute. Nothing is overwritten without " +
-                                     "checking which copy is newer and backing up the side being changed.", ForeColor = Muted, Location = new Point(16, 258),
-                              Size = new Size(688, 36), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        var tip = Wrap("Before pulling: save on the Xbox, quit the game to the Home screen and wait about a minute. Nothing is overwritten without " +
+                       "checking which copy is newer and backing up the side being changed.", Muted);
+        tip.Margin = new Padding(0, 0, 0, 8);
 
-        _log.Name = "LogBox"; _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical; _log.Font = new Font("Consolas", 9f);
-        _log.Location = new Point(16, 300); _log.Size = new Size(688, 244); _log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        Field_(_log);
+        _log.Name = "LogBox"; _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical; _log.Font = new Font("Consolas", 9f * Scale_);
+        _log.Dock = DockStyle.Fill; _log.Margin = Padding.Empty; _log.MinimumSize = new Size(0, 120); Field_(_log);
 
-        Controls.AddRange(new Control[] { title, sub, lbl, _folder, _choose, _testing, _banner, _status, _pull, _push, _restore, _backups, tip, _log });
+        foreach (var c in new Control[] { title, sub, folderRow, _testing, _banner, _status, buttons, tip, _log })
+        {
+            root.RowStyles.Add(new RowStyle(c == _log ? SizeType.Percent : SizeType.AutoSize, 100));
+            root.Controls.Add(c);
+        }
+        Controls.Add(root);
 
         // tray
         _tray.Icon = Icon ?? SystemIcons.Application;
@@ -108,9 +124,19 @@ public sealed class MainForm : Form
     }
 
     // ------------------------------------------------------------------ look
-    void Btn(Button b, string name, string text, Point at, int width, EventHandler click)
+    static readonly float Scale_ = float.TryParse(Environment.GetEnvironmentVariable("XBOXSAVESYNC_FONT_SCALE"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) && f is > 0.5f and < 4f ? f : 1f;
+
+    static Font F(float size, FontStyle style = FontStyle.Regular) => new("Segoe UI", size * Scale_, style);
+
+    /// <summary>A label that wraps to the window's width and grows downwards.</summary>
+    static Label Wrap(string text, Color color) =>
+        new() { Text = text, ForeColor = color, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2) };
+
+    void Btn(Button b, string name, string text, EventHandler click)
     {
-        b.Name = name; b.Text = text; b.Location = at; b.Size = new Size(width, 32); b.FlatStyle = FlatStyle.Flat;
+        b.Name = name; b.Text = text; b.AutoSize = true; b.AutoSizeMode = AutoSizeMode.GrowAndShrink; b.Padding = new Padding(12, 4, 12, 4);
+        b.Margin = new Padding(0, 0, 8, 4); b.FlatStyle = FlatStyle.Flat;
         b.BackColor = ColorTranslator.FromHtml("#33175a"); b.ForeColor = Fg; b.FlatAppearance.BorderColor = Line; b.Cursor = Cursors.Hand;
         b.Click += click;
     }

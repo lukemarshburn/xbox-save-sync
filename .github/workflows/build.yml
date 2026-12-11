@@ -73,6 +73,15 @@ jobs:
           if ($log -match '=== PUSH to Xbox') { throw 'a real push ran in testing mode' }
           if ((Get-Content "$cfg\settings.json" -Raw) -match '"TestingMode":\s*false') { throw 'testing mode was turned off' }
           Stop-Process -Id $p.Id -Force
+          Start-Sleep 2
+          # the same window with text at 175% (as on a 175% scaled display), and its smallest allowed size
+          $env:XBOXSAVESYNC_FONT_SCALE = '1.75'
+          $p = Start-Process publish\XboxSaveSync.exe -ArgumentList '--stay-open' -PassThru
+          $win = $null
+          for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+          WaitFor 'waiting (large text)' { (Status) -like 'Waiting for the game*' }
+          Shot '4-large-text'
+          Stop-Process -Id $p.Id -Force
 
       - uses: actions/upload-artifact@v4
         if: always()
