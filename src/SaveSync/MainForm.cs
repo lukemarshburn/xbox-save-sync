@@ -420,6 +420,15 @@ public sealed class MainForm : Form
         Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false });
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var area = Screen.FromControl(this).WorkingArea;          // never taller or wider than the screen
+        Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+        MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+        Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+    }
+
     // ------------------------------------------------------------------ closing
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
