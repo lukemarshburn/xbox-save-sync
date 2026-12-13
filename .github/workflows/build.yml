@@ -80,6 +80,18 @@ jobs:
           $win = $null
           for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
           WaitFor 'waiting (large text)' { (Status) -like 'Waiting for the game*' }
+          # scroll to the bottom so the log is in the shot too, at this size the window has to scroll
+          $scrolled = $false
+          try {
+            $sp = $win.FindFirst([Windows.Automation.TreeScope]::Descendants,
+              (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty), $true))
+            if ($sp) { $sp.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1, 100); $scrolled = $true }
+          } catch { }
+          if (-not $scrolled) {
+            $win.SetFocus(); Start-Sleep 1
+            (New-Object -ComObject WScript.Shell).SendKeys('{PGDN}{PGDN}{PGDN}{PGDN}')
+          }
+          Start-Sleep 1
           Shot '4-large-text'
           Stop-Process -Id $p.Id -Force
 
