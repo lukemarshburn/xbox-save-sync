@@ -81,10 +81,13 @@ jobs:
           for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
           WaitFor 'waiting (large text)' { (Status) -like 'Waiting for the game*' }
           # scroll to the bottom so the log is in the shot too, at this size the window has to scroll
-          # scroll to the bottom with WM_VSCROLL / SB_BOTTOM, so the log is in the shot too
+          # wheel the view down, so the log is in the shot too
           Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);' -Name Scroll -Namespace Xss
           $h = [IntPtr]$win.Current.NativeWindowHandle
-          for ($i = 0; $i -lt 5; $i++) { [Xss.Scroll]::PostMessage($h, 0x0115, [IntPtr]7, [IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 250 }
+          $br = $win.Current.BoundingRectangle
+          $pt = [IntPtr]((([int]($br.Y + 120) -shl 16) -bor [int]($br.X + 200)))
+          for ($i = 0; $i -lt 15; $i++) { [Xss.Scroll]::PostMessage($h, 0x020A, [IntPtr](-120 -shl 16), $pt) | Out-Null; Start-Sleep -Milliseconds 120 }
+          Start-Sleep 1
           Shot '4-large-text'
           Stop-Process -Id $p.Id -Force
 
