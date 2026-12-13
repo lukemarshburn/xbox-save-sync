@@ -395,40 +395,42 @@ public sealed class MainForm : Form
     {
         if (InvokeRequired) return (bool)Invoke(() => ChooseSave(slots, why));
         ShowWindow();
-        static string Side(SaveHeader? h, bool exists) => h is null ? (exists ? "different data" : "none")
-            : string.Join("  ·  ", new[] { h.Title.Length > 0 ? h.Title : null,
-                  h.Percent is float p ? p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%" : null, h.When }.Where(x => x is not null));
-        var lines = new List<string>();
-        var story = slots.Where(s => s.Pc is not null || s.Xbox is not null).ToList();
-        foreach (var s in (story.Count > 0 ? story : slots.ToList()).Take(6))
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        static string When(SaveHeader h) => h.Time is long t
+            ? DateTimeOffset.FromUnixTimeSeconds(t).ToLocalTime().ToString("MMM d, HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "unknown time";
+        string Side(SaveHeader? h, bool exists) => h is null ? (exists ? "different data" : "none")
+            : string.Join(", ", new[] { h.Title.Length > 0 ? h.Title : null, h.Percent is float p ? p.ToString("0.0", inv) + "%" : null }
+                  .Where(x => x is not null)) + "  ·  saved " + When(h);
+        List<string> Tags(SaveHeader? me, SaveHeader? other)
         {
-            var pcTags = new List<string>(); var xbTags = new List<string>();
-            if (SaveHeader.Newer(s.Pc, s.Xbox)) pcTags.Add("newer"); else if (SaveHeader.Newer(s.Xbox, s.Pc)) xbTags.Add("newer");
-            if (s.Pc?.Percent is float a && s.Xbox?.Percent is float b && Math.Abs(a - b) >= 0.05f)
-                (a > b ? pcTags : xbTags).Add("more progress");
-            string Tag(List<string> t) => t.Count > 0 ? "   ← " + string.Join(", ", t) : "";
-            lines.Add(s.Label);
-            lines.Add("    PC:     " + Side(s.Pc, s.PcExists) + Tag(pcTags));
-            lines.Add("    Xbox:   " + Side(s.Xbox, true) + Tag(xbTags));
+            var t = new List<string>();
+            if (SaveHeader.Newer(me, other)) t.Add("newer");
+            if (me?.Percent is float a && other?.Percent is float b && a - b >= 0.05f) t.Add("more progress");
+            return t;
         }
-        var others = slots.Count - Math.Min(6, story.Count > 0 ? story.Count : slots.Count);
-        if (others > 0) lines.Add($"(and {others} more: profile and other data)");
-        var useXbox = new TaskDialogButton("Use Xbox save") { };
-        var keepPc = new TaskDialogButton("Keep PC save");
+        string Line(SaveHeader? me, SaveHeader? other, bool exists) =>
+            Side(me, exists) + (Tags(me, other) is { Count: > 0 } t ? "  ·  " + string.Join(", ", t) : "");
+
+        var story = slots.Where(x => x.Pc is not null || x.Xbox is not null).ToList();
+        var main = story.FirstOrDefault(x => x.Name == "SARC0015") ?? story.FirstOrDefault() ?? slots.First();
+        var useXbox = new TaskDialogCommandLinkButton("Use Xbox save", "Xbox:  " + Line(main.Xbox, main.Pc, true) +
+                                                      "\nYour PC save is backed up first.");
+        var keepPc = new TaskDialogCommandLinkButton("Keep PC save", "PC:  " + Line(main.Pc, main.Xbox, main.PcExists) +
+                                                     "\nNothing changes.");
+        var names = slots.Select(x => x.Label).ToList();
+        var detail = string.Join("\n", story.Select(x => $"{x.Label}\n    PC:    {Line(x.Pc, x.Xbox, x.PcExists)}\n    Xbox:  {Line(x.Xbox, x.Pc, true)}"));
         var page = new TaskDialogPage
         {
             Caption = "Xbox Save Sync",
             Heading = "Your PC and Xbox saves are different. Which one do you want to play?",
-            Text = string.Join("\n", lines) + "\n\n\"Use Xbox save\" replaces the PC save. The PC save is backed up first, so you can put it back " +
-                   "with Restore a backup.",
+            Text = (story.Count > 1 ? $"Shown: {main.Label}. " : "") + "Different: " + string.Join(", ", names) + ".",
             Icon = TaskDialogIcon.Warning,
             Buttons = { useXbox, keepPc },
             DefaultButton = keepPc,
-            Expander = new TaskDialogExpander(why) { CollapsedButtonText = "Details", ExpandedButtonText = "Hide details" },
+            Expander = new TaskDialogExpander(detail + "\n\n" + why) { CollapsedButtonText = "All slots and details", ExpandedButtonText = "Hide details" },
             AllowCancel = true,
         };
-        var result = TaskDialog.ShowDialog(this, page);
-        return result == useXbox;
+        return TaskDialog.ShowDialog(this, page) == useXbox;
     }
 
     void DoPush(bool interactive)

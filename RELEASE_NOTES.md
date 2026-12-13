@@ -1,6 +1,6 @@
-## Xbox Save Sync v1.3.0
+## Xbox Save Sync v1.3.1
 
-**You choose which save to keep.** When your PC save and your Xbox save differ, and pulling would replace PC progress, a popup now shows both copies side by side: the mission, completion % and save time of each. It marks which one is **newer** and which has **more progress**, and you pick:
+**You choose which save to keep.** When your PC save and your Xbox save differ, and pulling would replace PC progress, a popup now shows both copies: the mission, completion % and save time of each. It marks which one is **newer** and which has **more progress**, and you pick:
 
 - **Use Xbox save:** the Xbox save replaces the PC one. The PC save is backed up first, so **Restore a backup...** can put it back.
 - **Keep PC save:** nothing changes, and you play with the PC save.
