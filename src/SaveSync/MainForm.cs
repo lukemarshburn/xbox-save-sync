@@ -50,8 +50,11 @@ public sealed class MainForm : Form
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
         // Everything sits in auto-sizing layout panels, so larger Windows text (125-200% scaling) pushes things down
-        // instead of overlapping. XBOXSAVESYNC_FONT_SCALE enlarges the text the same way, for the build's screenshot check.
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(16, 10, 16, 14), BackColor = Bg };
+        // instead of overlapping; when it no longer fits the window, the window scrolls. XBOXSAVESYNC_FONT_SCALE
+        // enlarges the text the same way, for the build's screenshot check.
+        AutoScroll = true;
+        var root = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1, Padding = new Padding(16, 10, 16, 14), BackColor = Bg };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var title = new Label { Text = "Xbox Save Sync", Font = F(18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Margin = Padding.Empty };
