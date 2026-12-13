@@ -83,6 +83,89 @@ jobs:
           Shot '4-large-text'
           Stop-Process -Id $p.Id -Force
 
+      - name: End to end - automatic update, then a SHA-256 mismatch
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          function WaitWindow($p) {
+            for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; try { $p.Refresh() } catch { return $null }; if ($p.MainWindowHandle -ne 0) { return [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+            $null
+          }
+          function El($win, $id) { $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), $id)) }
+          function LogText($win) { (El $win 'LogBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
+          function Shot($win, $name) {
+            $r = $win.Current.BoundingRectangle
+            $bmp = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bmp.Size)
+            $bmp.Save("screenshots\$name.png")
+          }
+          function WaitLog($win, $rx, $what) {
+            for ($i = 0; $i -lt 90; $i++) { try { if ((LogText $win) -match $rx) { return } } catch { }; Start-Sleep 1 }
+            try { Shot $win "fail-$what"; Write-Host (LogText $win) } catch { }
+            throw "timed out waiting for: $what"
+          }
+          function Serve($dir, $port) {
+            Start-Process python -ArgumentList '-m','http.server',"$port",'--bind','127.0.0.1','--directory',$dir -PassThru -WindowStyle Hidden
+            for ($i = 0; $i -lt 30; $i++) { try { Invoke-WebRequest "http://127.0.0.1:$port/latest.json" -UseBasicParsing | Out-Null; return } catch { Start-Sleep 1 } }
+            throw "fake release server on $port did not start"
+          }
+          function ReleaseJson($tag, $port) {
+            @{
+              tag_name = $tag; draft = $false; prerelease = $false
+              html_url = "https://github.com/lukemarshburn/xbox-save-sync/releases/tag/$tag"
+              assets = @(
+                @{ name = 'XboxSaveSync.exe'; browser_download_url = "http://127.0.0.1:$port/XboxSaveSync.exe" },
+                @{ name = 'SHA256SUMS.txt'; browser_download_url = "http://127.0.0.1:$port/SHA256SUMS.txt" })
+            } | ConvertTo-Json -Depth 5
+          }
+          $srv = Join-Path $env:RUNNER_TEMP 'updatesrv'
+          $inst = Join-Path $env:RUNNER_TEMP 'updateinst'
+          $bad = Join-Path $env:RUNNER_TEMP 'updatebad'
+          New-Item -ItemType Directory -Force $srv, $inst, $bad | Out-Null
+          $good = (Get-FileHash publish\XboxSaveSync.exe -Algorithm SHA256).Hash.ToLower()
+          foreach ($d in @($srv, $inst, $bad)) { Copy-Item publish\XboxSaveSync.exe "$d\XboxSaveSync.exe" }
+          "$good  XboxSaveSync.exe" | Out-File -Encoding ascii "$srv\SHA256SUMS.txt"
+          ReleaseJson 'v99.0.0' 8731 | Out-File -Encoding ascii "$srv\latest.json"
+          $srvJob = Serve $srv 8731
+
+          # a newer release with a good hash: it must download, verify, swap itself in, restart with --updated-from and stay open
+          $env:XBOXSAVESYNC_UPDATE_URL = 'http://127.0.0.1:8731/latest.json'
+          $p = Start-Process "$inst\XboxSaveSync.exe" -ArgumentList '--stay-open' -PassThru
+          $new = $null
+          for ($i = 0; $i -lt 120 -and -not $new; $i++) {
+            Start-Sleep 1
+            $new = @(Get-Process XboxSaveSync -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $p.Id }) |
+              Where-Object { try { $_.Path -eq "$inst\XboxSaveSync.exe" } catch { $false } } | Select-Object -First 1
+          }
+          if (-not $new) { throw 'the app did not restart itself' }
+          if (-not $p.WaitForExit(15000)) { throw 'the old process is still running' }
+          $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId=$($new.Id)").CommandLine
+          if ($cmd -notmatch '--updated-from') { throw "the new process was not told what it replaced: $cmd" }
+          $win = WaitWindow $new
+          if (-not $win) { throw 'no window after updating' }
+          WaitLog $win 'Updated from v1\.1\.0' 'updated'
+          if (Test-Path "$inst\XboxSaveSync.exe.old") { throw 'the replaced exe was left behind' }
+          Shot $win '5-updated'
+          Stop-Process -Id $new.Id -Force
+
+          # a newer release with a wrong hash: nothing is installed and the exe stays as it was
+          '0' * 64 | Set-Content "$bad\SHA256SUMS.txt" -Encoding ascii
+          ReleaseJson 'v99.0.1' 8732 | Out-File -Encoding ascii "$bad\latest.json"
+          $badJob = Serve $bad 8732
+          $env:XBOXSAVESYNC_UPDATE_URL = 'http://127.0.0.1:8732/latest.json'
+          $p3 = Start-Process "$bad\XboxSaveSync.exe" -ArgumentList '--stay-open' -PassThru
+          $win3 = WaitWindow $p3
+          if (-not $win3) { throw 'no window (mismatch run)' }
+          WaitLog $win3 'SHA-256 mismatch' 'mismatch'
+          Shot $win3 '6-hash-mismatch'
+          Start-Sleep 3
+          $p3.Refresh()
+          if ($p3.HasExited) { throw 'it restarted on a bad hash' }
+          if ((Get-FileHash "$bad\XboxSaveSync.exe" -Algorithm SHA256).Hash.ToLower() -ne $good) { throw 'the exe changed on a bad hash' }
+          if (Test-Path "$bad\XboxSaveSync.exe.old") { throw 'a rollback was left behind' }
+          Stop-Process -Id $p3.Id -Force
+          Stop-Process -Id $srvJob.Id, $badJob.Id -Force -ErrorAction SilentlyContinue
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

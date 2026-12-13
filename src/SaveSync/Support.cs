@@ -43,6 +43,8 @@ public sealed class Settings
     public string DataDir { get; set; } = "";
     public bool TestingMode { get; set; } = true;
     public bool IncludeSettings { get; set; } = false;
+    /// <summary>Install new versions by itself. On unless turned off from the tray menu.</summary>
+    public bool AutoUpdate { get; set; } = true;
     /// <summary>Extra program name that counts as the game (for a fork with an unusual exe name).</summary>
     public string GameProcess { get; set; } = "";
 
@@ -61,6 +63,8 @@ public sealed class Settings
                 GameProcess = doc.TryGetProperty("GameProcess", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString()! : "",
                 // only an explicit false turns testing mode off
                 TestingMode = !(doc.TryGetProperty("TestingMode", out var t) && t.ValueKind == JsonValueKind.False),
+                // and only an explicit false turns automatic updates off
+                AutoUpdate = !(doc.TryGetProperty("AutoUpdate", out var a) && a.ValueKind == JsonValueKind.False),
             };
             return s;
         }

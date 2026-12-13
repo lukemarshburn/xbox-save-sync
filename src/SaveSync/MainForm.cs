@@ -27,6 +27,8 @@ public sealed class MainForm : Form
     readonly TextBox _log = new();
     readonly NotifyIcon _tray = new();
     readonly ToolStripMenuItem _trayTesting = new("Testing mode (nothing is sent to the Xbox)");
+    readonly ToolStripMenuItem _trayAutoUpdate = new("Install updates automatically");
+    readonly Updater _updater;
     readonly CancellationTokenSource _stop = new();
     volatile Phase _phase = Phase.NoFolder;
     volatile bool _busy;
@@ -52,7 +54,16 @@ public sealed class MainForm : Form
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(16, 10, 16, 14), BackColor = Bg };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var title = new Label { Text = "Xbox Save Sync", Font = F(18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+        var title = new Label { Text = "Xbox Save Sync", Font = F(18f, FontStyle.Bold), ForeColor = Pink, AutoSize = true, Margin = Padding.Empty };
+        var version = new Label
+        {
+            Name = "VersionLabel", Text = "v" + Updates.Display(Updater.Current), AutoSize = true, ForeColor = Muted,
+            Font = F(8.5f), Anchor = AnchorStyles.Right | AnchorStyles.Bottom, Margin = new Padding(8, 0, 0, 4),
+        };
+        var titleRow = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2) };
+        titleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        titleRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        titleRow.Controls.Add(title, 0, 0); titleRow.Controls.Add(version, 1, 0);
         var sub = Wrap("Any larp / VIctory fork: pulls your Xbox save, waits for the game to close, sends your progress back.", Muted);
 
         var folderRow = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 6) };
@@ -87,12 +98,16 @@ public sealed class MainForm : Form
         _log.Name = "LogBox"; _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical; _log.Font = new Font("Consolas", 9f * Scale_);
         _log.Dock = DockStyle.Fill; _log.Margin = Padding.Empty; _log.MinimumSize = new Size(0, 120); Field_(_log);
 
-        foreach (var c in new Control[] { title, sub, folderRow, _testing, _banner, _status, buttons, tip, _log })
+        foreach (var c in new Control[] { titleRow, sub, folderRow, _testing, _banner, _status, buttons, tip, _log })
         {
             root.RowStyles.Add(new RowStyle(c == _log ? SizeType.Percent : SizeType.AutoSize, 100));
             root.Controls.Add(c);
         }
         Controls.Add(root);
+
+        // only installs while the app is merely waiting for the game: never during a game, a pull, a push or a restore
+        _updater = new Updater(() => (_phase is Phase.NoFolder or Phase.WaitingForGame) && !_busy && !_exiting && Games().Count == 0,
+            Log, t => Notify(t), () => _settings.AutoUpdate, a => BeginInvoke(a), () => { _exiting = true; Close(); }, Program.UpdatedTo);
 
         // tray
         _tray.Icon = Icon ?? SystemIcons.Application;
@@ -106,9 +121,15 @@ public sealed class MainForm : Form
         _trayTesting.Click += (_, _) => { _testing.Checked = !_testing.Checked; Testing_Click(this, EventArgs.Empty); };
         menu.Items.Add(_trayTesting);
         menu.Items.Add(new ToolStripSeparator());
+        _trayAutoUpdate.Checked = _settings.AutoUpdate;
+        _trayAutoUpdate.Click += AutoUpdate_Click;
+        menu.Items.Add(_trayAutoUpdate);
+        menu.Items.Add("Check for updates now", null, (_, _) => Task.Run(() => _updater.CheckAsync(manual: true)));
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => { _exiting = true; Close(); });
         _tray.ContextMenuStrip = menu;
         _tray.DoubleClick += (_, _) => ShowWindow();
+
 
         _folder.Text = _settings.DataDir;
         Refresh_();
@@ -117,6 +138,12 @@ public sealed class MainForm : Form
         {
             ActiveControl = _status;
             _folder.SelectionLength = 0;
+            if (Program.UpdatedFrom is { Length: > 0 } from)
+            {
+                Log($"Updated from v{from} to v{Updates.Display(Updater.Current)}.");
+                Notify($"Updated from v{from} to v{Updates.Display(Updater.Current)}.");
+            }
+            _updater.Start();
             Task.Run(WatchLoop);
             if (_settings.DataDir.Length > 0) StartSession();
             else SetStatus("Choose your save folder to start.", Orange);
@@ -400,6 +427,14 @@ public sealed class MainForm : Form
         Refresh_();
     }
 
+    void AutoUpdate_Click(object? sender, EventArgs e)
+    {
+        _settings.AutoUpdate = !_settings.AutoUpdate;
+        _settings.Save();
+        _trayAutoUpdate.Checked = _settings.AutoUpdate;
+        Log(_settings.AutoUpdate ? "Automatic updates ON." : "Automatic updates OFF: a new version is only reported.");
+    }
+
     void Restore_Click(object? sender, EventArgs e)
     {
         var sync = Sync();
@@ -457,6 +492,7 @@ public sealed class MainForm : Form
         if (_busy && MessageBox.Show(this, "A pull or push is running. Exit anyway?", "Xbox Save Sync", MessageBoxButtons.YesNo) != DialogResult.Yes)
         { e.Cancel = true; _exiting = false; return; }
         _stop.Cancel();
+        _updater.Stop();
         _tray.Visible = false;
         base.OnFormClosing(e);
     }

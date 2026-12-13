@@ -16,7 +16,17 @@ It doesn't launch anything, so it works with whatever launcher you use: Larp (La
 4. It hides in the tray. **Start the game from any launcher** and play.
 5. When the game closes, it **sends your progress back** to the Xbox. In testing mode it doesn't; it shows what it *would* send instead.
 
-It then waits for your next session. Double-click the tray icon to open the window, or right-click it for **Pull now**, **Push now**, **Testing mode** and **Exit**.
+It then waits for your next session. Double-click the tray icon to open the window, or right-click it for **Pull now**, **Push now**, **Testing mode**, **Install updates automatically**, **Check for updates now** and **Exit**.
+
+The current version is in the corner of the window.
+
+## Updates
+It keeps itself up to date. Shortly after starting, and every six hours, it asks GitHub for a newer release and checks the download against the SHA-256 in that release's `SHA256SUMS.txt`. A verified update is only put in place while it is waiting for the game, so a session, a pull, a push or a restore is never interrupted, and then it restarts itself.
+
+- **Turn it off** with **Install updates automatically** in the tray menu. A new version is then only logged and shown as a tray notification.
+- **Check now** with **Check for updates now**.
+- An update never touches your saves, your backups, your settings (except that one switch) or testing mode.
+- If the exe's folder can't be written to, it tells you a version is available and links the releases page instead.
 
 <p align="center"><img src="docs/screenshot.png" alt="Xbox Save Sync pulling a save" width="560"></p>
 
@@ -65,7 +75,7 @@ Settings, the state of your last sync and the backups are in `%LOCALAPPDATA%\Xbo
 dotnet run --project tests/Core                  # tests: simulated Xbox cloud, game detection
 dotnet publish src/SaveSync -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 ```
-Pushing a `v*` tag makes GitHub Actions build the exe on Windows, run the tests, and run an end-to-end check of the real exe. That check pulls, notices a stand-in game start and close, and runs the testing-mode preview, at normal and 175% text sizes. It then publishes the release.
+Pushing a `v*` tag makes GitHub Actions build the exe on Windows, run the tests, and run an end-to-end check of the real exe. That check pulls, notices a stand-in game start and close, and runs the testing-mode preview, at normal and 175% text sizes. A second check serves a fake release, lets the exe update itself and restart, then serves one with a wrong hash and confirms nothing is installed. It then publishes the release.
 
 ## Status
 - The sign-in, reading your cloud saves, game detection and the testing-mode preview have been used against a real Xbox account.

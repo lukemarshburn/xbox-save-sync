@@ -46,6 +46,78 @@ static byte[] Asav(long t, string title = "Mission", string slot = "SARC0015", f
 
 // ------------------------------------------------------------------------------------------------ tests
 
+Test("update tags parse and compare, and pre-release suffixes are ignored", () =>
+{
+    Check(Updates.TryVersion("v1.2.0", out var v) && v.Equals(new Version(1, 2, 0, 0)), "v1.2.0");
+    Check(Updates.TryVersion("1.1", out var m) && m.Equals(new Version(1, 1, 0, 0)), "1.1 means 1.1.0");
+    Check(Updates.TryVersion("V2.0.0.1", out var r) && r.Revision == 1, "V2.0.0.1");
+    foreach (var bad in new[] { "", "v", "latest", "v1.2.0-beta", "1.2.3.4.5", "v1..2" }) Check(!Updates.TryVersion(bad, out _), "bad tag " + bad);
+    Check(new Version(1, 2, 0).CompareTo(new Version(1, 1, 9)) > 0 && new Version(1, 1, 0).Equals(new Version(1, 1, 0)), "ordering");
+    Check(Updates.Display(new Version(1, 1, 0, 0)) == "1.1.0", "display");
+});
+
+Test("only https and loopback update addresses are accepted", () =>
+{
+    Check(Updates.AllowedUrl("https://github.com/x/y.exe"), "https");
+    Check(Updates.AllowedUrl("http://127.0.0.1:8000/x.json"), "loopback ip");
+    Check(Updates.AllowedUrl("http://localhost:8000/x.json"), "localhost");
+    foreach (var bad in new[] { "http://example.com/x", "ftp://127.0.0.1/x", "x/y.json", null }) Check(!Updates.AllowedUrl(bad), "bad " + bad);
+});
+
+Test("a release is only used when it is published, newer and has both assets over a safe address", () =>
+{
+    var current = new Version(1, 1, 0, 0);
+    string Json(string tag, bool draft = false, bool pre = false, string? exe = "https://github.com/x/XboxSaveSync.exe", string? sums = "https://github.com/x/SHA256SUMS.txt") =>
+        new JsonObject
+        {
+            ["tag_name"] = tag,
+            ["draft"] = draft,
+            ["prerelease"] = pre,
+            ["html_url"] = "https://github.com/x/releases/tag/" + tag,
+            ["assets"] = new JsonArray(new[] { ("XboxSaveSync.exe", exe), ("SHA256SUMS.txt", sums) }
+                .Where(a => a.Item2 is not null).Select(a => (JsonNode)new JsonObject { ["name"] = a.Item1, ["browser_download_url"] = a.Item2! }).ToArray()),
+        }.ToJsonString();
+
+    var r = Updates.Parse(Json("v99.0.0"), current);
+    Check(r is not null && r.Version.Equals(new Version(99, 0, 0, 0)) && r.Tag == "v99.0.0" && r.ExeUrl.EndsWith("XboxSaveSync.exe"), "newer accepted");
+    Check(Updates.Parse(Json("v1.1.0"), current) is null, "same version ignored");
+    Check(Updates.Parse(Json("v1.0.9"), current) is null, "older ignored");
+    Check(Updates.Parse(Json("v99.0.0", draft: true), current) is null, "draft ignored");
+    Check(Updates.Parse(Json("v99.0.0", pre: true), current) is null, "prerelease ignored");
+    Check(Updates.Parse(Json("v99.0.0", sums: null), current) is null, "missing SHA256SUMS.txt ignored");
+    Check(Updates.Parse(Json("v99.0.0", exe: "http://evil.example/x.exe"), current) is null, "unsafe asset ignored");
+    Check(Updates.Parse("not json", current) is null, "garbage");
+});
+
+Test("SHA256SUMS.txt is read for exactly the named file, in either convention", () =>
+{
+    var a = new string('a', 64);
+    var b = new string('b', 64);
+    var sums = $"{a}  Other.exe\r\n{b} *XboxSaveSync.exe\r\n";
+    Check(Updates.FindSum(sums, "XboxSaveSync.exe") == b, "binary marker and CRLF");
+    Check(Updates.FindSum($"{a}  XboxSaveSync.exe\n", "xboxsavesync.exe") == a, "name is case-insensitive");
+    Check(Updates.FindSum($"{a}  Other.exe\n", "XboxSaveSync.exe") is null, "other file");
+    Check(Updates.FindSum($"{a}XboxSaveSync.exe\n", "XboxSaveSync.exe") is null, "one space only");
+    Check(Updates.FindSum($"zz  XboxSaveSync.exe\n", "XboxSaveSync.exe") is null, "not a hash");
+});
+
+Test("a downloaded file is only accepted when its SHA-256 matches", () =>
+{
+    var dir = Path.Combine(Path.GetTempPath(), "xboxsaves-update-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var file = Path.Combine(dir, "XboxSaveSync.exe");
+        File.WriteAllBytes(file, "binary"u8.ToArray());
+        var good = Updates.Sha256(file);
+        Check(Updates.Matches(file, good) && Updates.Matches(file, good.ToUpperInvariant()), "matching hash");
+        Check(!Updates.Matches(file, new string('0', 64)), "mismatch");
+        File.WriteAllBytes(file, "tampered"u8.ToArray());
+        Check(!Updates.Matches(file, good), "changed file");
+    }
+    finally { try { Directory.Delete(dir, true); } catch { } }
+});
+
 Test("layout names and manifest match Larp's xgamesave.rs", () =>
 {
     Check(SaveLayout.ContainerDirName("SARC0015") == "SARC0015~f3ad35e1a05a7da0", "SARC0015 folder");
