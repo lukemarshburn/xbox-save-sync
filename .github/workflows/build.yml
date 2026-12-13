@@ -85,7 +85,13 @@ jobs:
           try {
             $sp = $win.FindFirst([Windows.Automation.TreeScope]::Descendants,
               (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty), $true))
-            if ($sp) { $sp.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1, 100); $scrolled = $true }
+            if ($sp) {
+              $pat = $sp.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+              for ($i = 0; $i -lt 8 -and $pat.Current.VerticalScrollPercent -lt 99; $i++) {
+                $pat.SetScrollPercent(-1, 100); Start-Sleep -Milliseconds 300
+              }
+              $scrolled = $pat.Current.VerticalScrollPercent -ge 99
+            }
           } catch { }
           if (-not $scrolled) {
             $win.SetFocus(); Start-Sleep 1

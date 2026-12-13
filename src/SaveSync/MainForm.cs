@@ -115,7 +115,8 @@ public sealed class MainForm : Form
         foreach (var c in new Control[] { titleRow, sub, folderRow, _hint, _info, _testing, _banner, _status, buttons, tip, _log })
         {
             // the log keeps a fixed height; everything else sizes to its text, and the window scrolls if it no longer fits
-            root.RowStyles.Add(new RowStyle(c == _log ? SizeType.Absolute : SizeType.AutoSize, c == _log ? (int)(150 * Scale_) : 100));
+            root.RowStyles.Add(new RowStyle(c == _log ? SizeType.Absolute : SizeType.AutoSize,
+                c == _log ? (int)Math.Min(150 * Scale_, 190) : 100));
             root.Controls.Add(c);
         }
         Controls.Add(root);
