@@ -16,6 +16,8 @@ It doesn't launch anything, so it works with whatever launcher you use: Larp (La
 4. It hides in the tray. **Start the game from any launcher** and play.
 5. When the game closes, it **sends your progress back** to the Xbox. In testing mode it doesn't; it shows what it *would* send instead.
 
+<p align="center"><img src="docs/find-folders.png" alt="Find it for me listing the save folders it found" width="460"></p>
+
 It then waits for your next session. Double-click the tray icon to open the window, or right-click it for **Pull now**, **Push now**, **Testing mode**, **Install updates automatically**, **Check for updates now** and **Exit**.
 
 The current version is in the corner of the window.
@@ -28,7 +30,7 @@ It keeps itself up to date. Shortly after starting, and every six hours, it asks
 - An update never touches your saves, your backups, your settings (except that one switch) or testing mode.
 - If the exe's folder can't be written to, it tells you a version is available and links the releases page instead.
 
-<p align="center"><img src="docs/screenshot.png" alt="Xbox Save Sync pulling a save" width="560"></p>
+<p align="center"><img src="docs/screenshot.png" alt="Xbox Save Sync with a save folder chosen, waiting for the game" width="640"></p>
 
 ## Testing mode (on by default)
 Start with testing mode on. It is the default.
