@@ -227,7 +227,8 @@ jobs:
           if ($cmd -notmatch '--updated-from') { throw "the new process was not told what it replaced: $cmd" }
           $win = WaitWindow $new
           if (-not $win) { throw 'no window after updating' }
-          WaitLog $win 'Updated from v1\.2\.0' 'updated'
+          $ver = [regex]::Match((Get-Content src\SaveSync\SaveSync.csproj -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
+          WaitLog $win ('Updated from v' + [regex]::Escape($ver)) 'updated'
           if (Test-Path "$inst\XboxSaveSync.exe.old") { throw 'the replaced exe was left behind' }
           Shot $win '5-updated'
           Stop-Process -Id $new.Id -Force
