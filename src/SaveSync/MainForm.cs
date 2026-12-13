@@ -22,8 +22,8 @@ public sealed class MainForm : Form
     readonly Settings _settings = Settings.Load();
     readonly TextBox _folder = new();
     readonly CheckBox _testing = new();
-    readonly Label _banner = new(), _status = new();
-    readonly Button _choose = new(), _pull = new(), _push = new(), _restore = new(), _backups = new();
+    readonly Label _banner = new(), _status = new(), _hint = new(), _info = new();
+    readonly Button _choose = new(), _find = new(), _pull = new(), _push = new(), _restore = new(), _backups = new();
     readonly TextBox _log = new();
     readonly NotifyIcon _tray = new();
     readonly ToolStripMenuItem _trayTesting = new("Testing mode (nothing is sent to the Xbox)");
@@ -66,14 +66,25 @@ public sealed class MainForm : Form
         titleRow.Controls.Add(title, 0, 0); titleRow.Controls.Add(version, 1, 0);
         var sub = Wrap("Any larp / VIctory fork: pulls your Xbox save, waits for the game to close, sends your progress back.", Muted);
 
-        var folderRow = new TableLayoutPanel { ColumnCount = 3, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 6) };
+        var folderRow = new TableLayoutPanel { ColumnCount = 4, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 10, 0, 2) };
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var lbl = new Label { Text = "Save folder:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
         _folder.Name = "FolderBox"; _folder.ReadOnly = true; _folder.Dock = DockStyle.Fill; _folder.Margin = new Padding(0, 2, 8, 0); Field_(_folder);
-        Btn(_choose, "ChooseButton", "Choose...", Choose_Click); _choose.Anchor = AnchorStyles.Right; _choose.Margin = Padding.Empty;
-        folderRow.Controls.Add(lbl, 0, 0); folderRow.Controls.Add(_folder, 1, 0); folderRow.Controls.Add(_choose, 2, 0);
+        Btn(_find, "FindButton", "Find it for me", Find_Click); _find.Anchor = AnchorStyles.Right;
+        Btn(_choose, "ChooseButton", "Choose...", Choose_Click); _choose.Anchor = AnchorStyles.Right; _choose.Margin = new Padding(0, 0, 8, 4);
+        folderRow.Controls.Add(lbl, 0, 0); folderRow.Controls.Add(_folder, 1, 0); folderRow.Controls.Add(_choose, 2, 0); folderRow.Controls.Add(_find, 3, 0);
+
+        // plain-language hint: what the folder looks like, right under the row
+        _hint.Name = "FolderHint";
+        _hint.Text = $"Pick the folder that holds your saves: the one with a {SaveLayout.Title} folder inside (usually named data). " +
+            "Where it is depends on your runner; it isn't always next to the exe. Not sure? Click Find it for me.";
+        _hint.ForeColor = Muted; _hint.AutoSize = true; _hint.Dock = DockStyle.Fill;
+        _hint.Margin = new Padding(0, 0, 0, 3);
+        // and, once one is picked, what is in it
+        _info.Name = "FolderInfo"; _info.AutoSize = true; _info.Dock = DockStyle.Fill; _info.Margin = new Padding(0, 0, 0, 4);
 
         _testing.Name = "TestingBox"; _testing.Text = "Testing mode: never send anything to the Xbox"; _testing.AutoSize = true;
         _testing.Checked = _settings.TestingMode; _testing.Click += Testing_Click; _testing.Margin = new Padding(0, 4, 0, 6);
@@ -98,7 +109,7 @@ public sealed class MainForm : Form
         _log.Name = "LogBox"; _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical; _log.Font = new Font("Consolas", 9f * Scale_);
         _log.Dock = DockStyle.Fill; _log.Margin = Padding.Empty; _log.MinimumSize = new Size(0, 120); Field_(_log);
 
-        foreach (var c in new Control[] { titleRow, sub, folderRow, _testing, _banner, _status, buttons, tip, _log })
+        foreach (var c in new Control[] { titleRow, sub, folderRow, _hint, _info, _testing, _banner, _status, buttons, tip, _log })
         {
             root.RowStyles.Add(new RowStyle(c == _log ? SizeType.Percent : SizeType.AutoSize, 100));
             root.Controls.Add(c);
@@ -145,16 +156,16 @@ public sealed class MainForm : Form
             }
             _updater.Start();
             Task.Run(WatchLoop);
-            if (_settings.DataDir.Length > 0) StartSession();
+            if (_settings.DataDir.Length > 0) { SetInfo(_settings.DataDir); StartSession(); }
             else SetStatus("Choose your save folder to start.", Orange);
         };
     }
 
     // ------------------------------------------------------------------ look
-    static readonly float Scale_ = float.TryParse(Environment.GetEnvironmentVariable("XBOXSAVESYNC_FONT_SCALE"),
+    internal static readonly float Scale_ = float.TryParse(Environment.GetEnvironmentVariable("XBOXSAVESYNC_FONT_SCALE"),
         System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) && f is > 0.5f and < 4f ? f : 1f;
 
-    static Font F(float size, FontStyle style = FontStyle.Regular) => new("Segoe UI", size * Scale_, style);
+    internal static Font F(float size, FontStyle style = FontStyle.Regular) => new("Segoe UI", size * Scale_, style);
 
     /// <summary>A label that wraps to the window's width and grows downwards.</summary>
     static Label Wrap(string text, Color color) =>
@@ -184,8 +195,19 @@ public sealed class MainForm : Form
         foreach (var b in new[] { _pull, _push, _restore }) b.Enabled = free;
         _pull.BackColor = free ? Pink : ColorTranslator.FromHtml("#3a1d4a");
         _pull.FlatAppearance.BorderColor = free ? Pink : Line;
-        _choose.Enabled = !_busy;
+        // choosing is what a first run needs, so it is lit pink until a folder is set. A disabled FlatStyle button keeps
+        // its BackColor, so the off state is styled too, not just Enabled.
+        var pick = !_busy && _phase != Phase.GameRunning;
+        foreach (var b in new[] { _choose, _find })
+        {
+            b.Enabled = pick;
+            var hot = pick && !ready;
+            b.BackColor = !pick ? ColorTranslator.FromHtml("#3a1d4a") : hot ? Pink : ColorTranslator.FromHtml("#33175a");
+            b.ForeColor = hot ? Bg : Fg;
+            b.FlatAppearance.BorderColor = !pick ? Line : hot ? Pink : Line;
+        }
         _trayTesting.Checked = t;
+        if (!ready && _phase == Phase.NoFolder) SetStatus("Choose your save folder to start.", Orange);
     }
 
     void SetStatus(string text, Color? color = null)
@@ -391,7 +413,7 @@ public sealed class MainForm : Form
     {
         using var dlg = new FolderBrowserDialog
         {
-            Description = "Your runner's save data: its data folder (holding 7952987A), the runner folder, or the saves folder",
+            Description = $"The folder that holds your saves: the one with a {SaveLayout.Title} folder inside (usually named data). Not sure? Cancel and click Find it for me.",
             UseDescriptionForTitle = true,
         };
         if (_settings.DataDir.Length > 0 && Directory.Exists(_settings.DataDir)) dlg.InitialDirectory = _settings.DataDir;
@@ -400,20 +422,97 @@ public sealed class MainForm : Form
         if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(data))) is null
             && !Directory.Exists(Path.Combine(data, SaveLayout.Title)))
         {
-            MessageBox.Show(this, $"{data} is a whole drive. Choose your runner's folder or its data folder instead " +
-                            "(for example D:\\Larp or D:\\Larp\\data).", "Xbox Save Sync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, $"{data} is a whole drive. Pick the folder that holds your saves: the one with a " +
+                            $"{SaveLayout.Title} folder inside (usually named data).", "Xbox Save Sync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (!Directory.Exists(Path.Combine(data, SaveLayout.Title)) &&
-            MessageBox.Show(this, $"{data}\n\nhas no {SaveLayout.Title} folder yet (the game has not saved here). Use it anyway? The pull will create it.",
-                            "Xbox Save Sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        var looksRight = Directory.Exists(Path.Combine(data, SaveLayout.Title))
+                         || Directory.Exists(Path.Combine(data, "data", SaveLayout.Title));
+        if (!looksRight &&
+            MessageBox.Show(this, $"No {SaveLayout.Title} folder was found here. Your saves are in the folder that contains " +
+                $"{SaveLayout.Title} (usually named data). Try Find it for me.\n\nUse it anyway? The pull creates the save folder if it is missing.",
+                "Xbox Save Sync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
+        ApplyFolder(data);
+    }
+
+    /// <summary>Store a chosen or found folder and start a session with it.</summary>
+    void ApplyFolder(string data)
+    {
         _settings.DataDir = data;
         _settings.Save();
         _folder.Text = data;
         Log("Save folder: " + data);
+        SetInfo(data);
         Refresh_();
         StartSession();
+    }
+
+    /// <summary>The line under the folder row: what was found there, or that nothing is there yet.</summary>
+    void SetInfo(string dataDir)
+    {
+        if (InvokeRequired) { BeginInvoke(() => SetInfo(dataDir)); return; }
+        var (saves, newest) = RunnerFolders.SaveInfo(dataDir);
+        if (saves > 0)
+        {
+            _info.Text = $"✓ Found {saves} save(s), newest {newest:yyyy-MM-dd HH:mm}";
+            _info.ForeColor = Teal;
+        }
+        else
+        {
+            _info.Text = "No saves here yet - that's fine if you haven't played on PC yet; the pull will create them.";
+            _info.ForeColor = Orange;
+        }
+    }
+
+    /// <summary>Look for save folders by itself, then offer what was found (or how to pick one by hand).</summary>
+    async void Find_Click(object? sender, EventArgs e)
+    {
+        if (_busy) return;
+        _busy = true;
+        _find.Text = "Searching...";
+        Refresh_();
+        List<RunnerFolders.Candidate> found;
+        try
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            found = await Task.Run(() => RunnerFolders.FindCandidates(RunnerFolders.SearchRoots(),
+                Environment.GetEnvironmentVariable, local, roaming, 3, DateTime.UtcNow.AddSeconds(10)));
+        }
+        catch (Exception ex)
+        {
+            Log("Searching for the save folder failed: " + ex.Message);
+            found = new();
+        }
+        finally
+        {
+            _busy = false;
+            _find.Text = "Find it for me";
+            Refresh_();
+        }
+
+        if (found.Count == 0)
+        {
+            Log("No save folder found.");
+            if (MessageBox.Show(this, "No save folder found.\n\nYour saves are in the folder that contains " + SaveLayout.Title +
+                    " (usually named data). Pick it by hand now?",
+                    "Xbox Save Sync", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                Choose_Click(this, EventArgs.Empty);
+            return;
+        }
+        if (found.Count == 1)
+        {
+            var c = found[0];
+            Log("Found a save folder: " + c.DataDir);
+            if (MessageBox.Show(this, $"Use {c.DataDir}?\n\n{c.Describe()}", "Xbox Save Sync",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                ApplyFolder(c.DataDir);
+            return;
+        }
+        using var pick = new CandidateDialog(found);
+        if (pick.ShowDialog(this) == DialogResult.OK && pick.Chosen is { } chosen)
+            ApplyFolder(chosen.DataDir);
     }
 
     void Testing_Click(object? sender, EventArgs e)
@@ -495,5 +594,94 @@ public sealed class MainForm : Form
         _updater.Stop();
         _tray.Visible = false;
         base.OnFormClosing(e);
+    }
+}
+
+/// <summary>The save folders a search found, newest save first: one row each, with the runner it looks like and what is
+/// in it. Use applies the checked one. Everything is auto-sizing, so large Windows text pushes rows down.</summary>
+sealed class CandidateDialog : Form
+{
+    public RunnerFolders.Candidate? Chosen { get; private set; }
+
+    public CandidateDialog(IReadOnlyList<RunnerFolders.Candidate> candidates)
+    {
+        Text = "Xbox Save Sync - save folders found";
+        Name = "CandidateDialog";
+        BackColor = ColorTranslator.FromHtml("#1b0b2e");
+        ForeColor = ColorTranslator.FromHtml("#f3e9ff");
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        Font = MainForm.F(9.5f);
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        MinimizeBox = false;
+        MaximizeBox = false;
+        ClientSize = new Size((int)(620 * MainForm.Scale_), (int)(380 * MainForm.Scale_));
+        MinimumSize = new Size((int)(460 * MainForm.Scale_), (int)(240 * MainForm.Scale_));
+
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(14, 12, 14, 12) };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var head = new Label
+        {
+            Text = "Save folders found. Pick the one to use:", AutoSize = true, Dock = DockStyle.Fill,
+            Font = MainForm.F(10.5f, FontStyle.Bold), Margin = new Padding(0, 0, 0, 8),
+        };
+
+        var list = new TableLayoutPanel { Name = "CandidateList", ColumnCount = 2, AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+        list.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var radios = new List<RadioButton>();
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var c = candidates[i];
+            var radio = new RadioButton
+            {
+                Name = "Candidate" + i, AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0, 4, 6, 4),
+            };
+            var text = new Label
+            {
+                Text = $"{c.DataDir}  ({c.Describe()})", AutoSize = true, Dock = DockStyle.Fill, Cursor = Cursors.Hand,
+                Margin = new Padding(0, 4, 0, 8),
+            };
+            text.Click += (_, _) => radio.Checked = true;
+            radios.Add(radio);
+            list.Controls.Add(radio, 0, i);
+            list.Controls.Add(text, 1, i);
+        }
+        if (radios.Count > 0) radios[0].Checked = true;
+
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0, 0, 0, 8) };
+        scroll.Controls.Add(list);
+
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var use = new Button { Name = "UseButton", Text = "Use this folder", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 4, 12, 4) };
+        var cancel = new Button { Name = "CancelButton", Text = "Cancel", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 4, 12, 4) };
+        foreach (var b in new[] { use, cancel })
+        {
+            b.FlatStyle = FlatStyle.Flat;
+            b.BackColor = ColorTranslator.FromHtml("#33175a");
+            b.ForeColor = ColorTranslator.FromHtml("#f3e9ff");
+            b.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#4a2a6e");
+            b.Cursor = Cursors.Hand;
+            b.Margin = new Padding(8, 0, 0, 0);
+        }
+        use.BackColor = ColorTranslator.FromHtml("#ff2e88");
+        use.ForeColor = ColorTranslator.FromHtml("#1b0b2e");
+        use.FlatAppearance.BorderColor = ColorTranslator.FromHtml("#ff2e88");
+        use.Click += (_, _) => { Chosen = candidates[radios.FindIndex(r => r.Checked)]; DialogResult = DialogResult.OK; };
+        cancel.Click += (_, _) => DialogResult = DialogResult.Cancel;
+        buttons.Controls.Add(use);
+        buttons.Controls.Add(cancel);
+        AcceptButton = use;
+        CancelButton = cancel;
+
+        foreach (var c in new Control[] { head, scroll, buttons })
+        {
+            root.RowStyles.Add(new RowStyle(c == scroll ? SizeType.Percent : SizeType.AutoSize, 100));
+            root.Controls.Add(c);
+        }
+        Controls.Add(root);
     }
 }

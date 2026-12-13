@@ -348,6 +348,75 @@ Test("a picked folder becomes the data folder", () =>
     Check(RunnerFolders.DataDirFromPick(Path.Combine(data, "7952987A", "saves")) == data, "saves folder");
 });
 
+Test("finding save folders: a Larp install, a Darner data folder, a fork far from any exe, decoys and the depth limit", () =>
+{
+    var env = new Env();
+    var root = Path.Combine(env.Tmp, "scan");
+    var larp = Path.Combine(root, "Games", "Larp");
+    var saves = Path.Combine("7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a", "SARC0015~f3ad35e1a05a7da0", "v1");
+    Directory.CreateDirectory(Path.Combine(larp, "bin"));
+    Directory.CreateDirectory(Path.Combine(larp, "data", saves));
+    File.WriteAllBytes(Path.Combine(larp, "bin", "larp.exe"), new byte[] { 1 });
+    File.WriteAllText(Path.Combine(larp, "data", saves, "0"), "save");
+    var decoy = Path.Combine(root, "Games", "SomethingElse");
+    Directory.CreateDirectory(decoy);
+    File.WriteAllText(Path.Combine(decoy, "readme.txt"), "not a runner");
+    // a Darner-style data folder, recorded through the injected environment instead of a scan
+    var local = Path.Combine(env.Tmp, "Local");
+    var darner = Path.Combine(local, "darner", "data");
+    Directory.CreateDirectory(Path.Combine(darner, "7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a", "Player~aa", "v1"));
+    // a fork whose saves sit far from any exe: no exe at all, found only because a 7952987A folder is there
+    var fork = Path.Combine(local, "somefork", "data");
+    Directory.CreateDirectory(Path.Combine(fork, saves));
+    File.WriteAllText(Path.Combine(fork, saves, "0"), "save");
+    var roaming = Path.Combine(env.Tmp, "Roaming");
+    Func<string, string?> noEnv = _ => null;
+
+    var found = RunnerFolders.FindCandidates(new[] { root }, noEnv, local, roaming);
+    Check(found.Count == 3, "three found, got " + found.Count);
+    var l = found.SingleOrDefault(c => c.Runner == "Larp");
+    Check(l is not null, "the Larp install");
+    Check(l!.DataDir == Path.Combine(larp, "data"), "normalized to the data folder: " + l.DataDir);
+    Check(l.Saves == 1 && l.Newest is not null, "one save, with a time");
+    Check(found.Any(c => c.Runner == "Darner" && c.DataDir == darner), "the Darner data folder");
+    var f = found.SingleOrDefault(c => c.DataDir == fork);
+    Check(f is not null, "the fork's data folder, with no exe anywhere");
+    Check(f!.Runner is null && f.Saves == 1, "no runner label, but its save is counted");
+    Check(found.All(c => !c.DataDir.Contains("SomethingElse")), "the decoy is ignored");
+    Check((found[0].Newest ?? DateTime.MinValue) >= (found[^1].Newest ?? DateTime.MinValue), "newest save first");
+
+    // deeper than the limit: not reached at 3, reached at 5
+    var deepRoot = Path.Combine(env.Tmp, "deep");
+    var deep = Path.Combine(deepRoot, "a", "b", "Larp");
+    Directory.CreateDirectory(Path.Combine(deep, "data", "7952987A"));
+    var at3 = RunnerFolders.FindCandidates(new[] { deepRoot }, noEnv, local, roaming, 3);
+    // the recorded Darner location is found whatever the depth; the scanned one must not be
+    Check(at3.All(c => !c.DataDir.StartsWith(deepRoot, StringComparison.Ordinal)), "depth 3 stops above it: " + string.Join(" | ", at3.Select(c => c.DataDir)));
+    Check(RunnerFolders.FindCandidates(new[] { deepRoot }, noEnv, local, roaming, 5).Any(c => c.DataDir.StartsWith(deepRoot, StringComparison.Ordinal)), "depth 5 reaches it");
+    // a dead deadline finds nothing, without throwing
+    Check(RunnerFolders.FindCandidates(new[] { root }, noEnv, local, roaming, 3, DateTime.UtcNow.AddSeconds(-5)).Count == 0, "deadline");
+    // unreadable and missing roots are fine
+    Check(RunnerFolders.FindCandidates(new[] { Path.Combine(env.Tmp, "nope") }, noEnv, local, roaming).All(c => Directory.Exists(c.DataDir)), "missing root");
+});
+
+Test("save info counts containers and the newest file, and is empty for nothing", () =>
+{
+    var env = new Env();
+    var data = Path.Combine(env.Tmp, "info", "data");
+    var scid = Path.Combine(data, "7952987A", "saves", "0009000000000001", "00000000-0000-0000-0000-00007952987a");
+    Directory.CreateDirectory(Path.Combine(scid, "A~1", "v1"));
+    Directory.CreateDirectory(Path.Combine(scid, "B~2", "v2"));
+    Directory.CreateDirectory(Path.Combine(scid, "Gone~3.gone"));
+    var f = Path.Combine(scid, "A~1", "v1", "0");
+    File.WriteAllText(f, "x");
+    var when = new DateTime(2025, 12, 6, 21, 40, 0);
+    File.SetLastWriteTime(f, when);
+    var (saves, newest) = RunnerFolders.SaveInfo(data);
+    Check(saves == 2, "two live containers, got " + saves);
+    Check(newest == when, "newest file time, got " + newest);
+    Check(RunnerFolders.SaveInfo(Path.Combine(env.Tmp, "info", "missing")) == (0, (DateTime?)null), "nothing there");
+});
+
 Test("game detection: known runners, game exe on the command line, runner folder; never launchers or shells", () =>
 {
     var data = Path.Combine(Path.GetTempPath(), "Larp", "data");

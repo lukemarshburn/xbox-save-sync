@@ -83,6 +83,72 @@ jobs:
           Shot '4-large-text'
           Stop-Process -Id $p.Id -Force
 
+      - name: End to end - first run, Find it for me, folder confirmation
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          New-Item -ItemType Directory -Force screenshots | Out-Null
+          $cfg = Join-Path $env:LOCALAPPDATA 'XboxSaveSync'
+          If (Test-Path "$cfg\settings.json") { Remove-Item "$cfg\settings.json" -Force }
+          # a fake saves folder where the search looks, far from any exe (as a VIctory-based runner keeps it)
+          $fake = Join-Path $env:LOCALAPPDATA 'victory\data'
+          $save = "$fake\7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a\SARC0015~f3ad35e1a05a7da0\v1"
+          New-Item -ItemType Directory -Force $save | Out-Null
+          'save' | Set-Content "$save\0"
+          $p = Start-Process publish\XboxSaveSync.exe -ArgumentList '--stay-open' -PassThru
+          $win = $null
+          for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+          if (-not $win) { throw 'no window' }
+          function El($id) { $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), $id)) }
+          function Status { (El 'StatusText').Current.Name }
+          function Shot($name) {
+            $r = $win.Current.BoundingRectangle
+            $bmp = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bmp.Size)
+            $bmp.Save("screenshots\$name.png")
+          }
+          function ShotOf($el, $name) {
+            $r = $el.Current.BoundingRectangle
+            $bmp = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bmp.Size)
+            $bmp.Save("screenshots\$name.png")
+          }
+          function WaitFor($what, $test) {
+            for ($i = 0; $i -lt 60; $i++) { if (& $test) { return }; Start-Sleep 1 }
+            Shot "fail-$what"; throw "timed out waiting for: $what (status: $(Status))"
+          }
+          function BoxText { $b = El 'FolderBox'; if ($b) { $b.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } else { '' } }
+          function InfoText { $t = El 'FolderInfo'; if ($t) { $t.Current.Name } else { '' } }
+          WaitFor 'first run' { (Status) -like 'Choose your save folder*' }
+          if ((El 'FolderHint').Current.Name -notmatch '7952987A') { throw 'the hint does not say what the folder looks like' }
+          if ((El 'FolderBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '') { throw 'a folder is already set' }
+          if (-not (El 'FindButton').Current.IsEnabled) { throw 'Find it for me is disabled on a first run' }
+          Shot '0-first-run'
+
+          # Find it for me, then accept the one candidate in the confirmation box
+          (El 'FindButton').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          $dlg = $null
+          for ($i = 0; $i -lt 90 -and -not $dlg; $i++) {
+            Start-Sleep 1
+            $dlg = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,
+              (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ClassNameProperty), '#32770')) |
+              Where-Object { $_.Current.Name -like '*Xbox Save Sync*' } | Select-Object -First 1
+          }
+          if (-not $dlg) { Shot 'fail-find'; throw 'no confirmation box after Find it for me' }
+          ShotOf $dlg '7-find'
+          $yes = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Yes'))
+          $use = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Use this folder'))
+          if ($yes) { $yes.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+          elseif ($use) { $use.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+          else { throw 'neither a Yes nor a Use this folder button in the dialog' }
+          WaitFor 'found' { (BoxText) -eq $fake }
+          WaitFor 'folder info' { (InfoText) -like '*Found 1 save*' }
+          if ((Get-Content "$cfg\settings.json" -Raw) -notmatch 'DataDir') { throw 'the found folder was not saved' }
+          Start-Sleep 2
+          Shot '8-found'
+          Stop-Process -Id $p.Id -Force
+          Start-Sleep 2
+
       - name: End to end - automatic update, then a SHA-256 mismatch
         shell: pwsh
         run: |

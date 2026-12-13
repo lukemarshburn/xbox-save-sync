@@ -11,7 +11,7 @@ It doesn't launch anything, so it works with whatever launcher you use: Larp (La
 
 ## How to use it
 1. Download **XboxSaveSync.exe** from [Releases](../../releases/latest) and run it. It's a single file with nothing to install.
-2. Click **Choose...** and pick your runner's folder, for example `D:\Larp`. Its `data` folder, or the `7952987A` / `saves` folder inside it, works too. This is only needed once.
+2. Click **Find it for me** and it looks for the folder that holds your saves, or **Choose...** and pick it yourself. It is the folder with a `7952987A` folder inside, usually named `data`; where it is depends on your runner, and it isn't always next to the exe. It shows what it found there before starting. This is only needed once.
 3. It **pulls** your Xbox save into that folder. First, on the Xbox, save, quit the game to the Home screen, and wait about a minute for the cloud to catch up.
 4. It hides in the tray. **Start the game from any launcher** and play.
 5. When the game closes, it **sends your progress back** to the Xbox. In testing mode it doesn't; it shows what it *would* send instead.
