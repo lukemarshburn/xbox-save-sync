@@ -149,7 +149,7 @@ jobs:
           Stop-Process -Id $new.Id -Force
 
           # a newer release with a wrong hash: nothing is installed and the exe stays as it was
-          '0' * 64 | Set-Content "$bad\SHA256SUMS.txt" -Encoding ascii
+          "$('0' * 64)  XboxSaveSync.exe" | Set-Content "$bad\SHA256SUMS.txt" -Encoding ascii
           ReleaseJson 'v99.0.1' 8732 | Out-File -Encoding ascii "$bad\latest.json"
           $badJob = Serve $bad 8732
           $env:XBOXSAVESYNC_UPDATE_URL = 'http://127.0.0.1:8732/latest.json'
