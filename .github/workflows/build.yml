@@ -125,24 +125,22 @@ jobs:
           if (-not (El 'FindButton').Current.IsEnabled) { throw 'Find it for me is disabled on a first run' }
           Shot '0-first-run'
 
-          # Find it for me, then accept the one candidate in the confirmation box
-          $hw = $win.Current.NativeWindowHandle
+          # Find it for me, then accept the one candidate in the confirmation box. The box is modal, so it is accepted
+          # with Enter (the default button) once the log says a folder was found; no window enumeration needed.
+          function LogText { (El 'LogBox').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
           (El 'FindButton').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-          $dlg = $null
-          for ($i = 0; $i -lt 90 -and -not $dlg; $i++) {
+          $foundInLog = $false
+          for ($i = 0; $i -lt 90 -and -not $foundInLog; $i++) {
             Start-Sleep 1
-            foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,
-                       [Windows.Automation.Condition]::TrueCondition)) {
-              try { if ($w.Current.ProcessId -eq $p.Id -and $w.Current.NativeWindowHandle -ne $hw) { $dlg = $w; break } } catch { }
-            }
+            $foundInLog = (LogText) -match 'Found a save folder:'
           }
-          if (-not $dlg) { Shot 'fail-find'; throw 'no confirmation box after Find it for me' }
-          ShotOf $dlg '7-find'
-          $yes = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Yes'))
-          $use = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Use this folder'))
-          if ($yes) { $yes.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-          elseif ($use) { $use.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-          else { throw 'neither a Yes nor a Use this folder button in the dialog' }
+          if (-not $foundInLog) { Shot 'fail-find'; throw "Find it for me found nothing (log: $(LogText))" }
+          Start-Sleep 2
+          Shot '7-find'
+          $sh = New-Object -ComObject WScript.Shell
+          $sh.AppActivate($p.Id) | Out-Null
+          Start-Sleep 1
+          $sh.SendKeys('{ENTER}')
           WaitFor 'found' { (BoxText) -eq $fake }
           WaitFor 'folder info' { (InfoText) -like '*Found 1 save*' }
           if ((Get-Content "$cfg\settings.json" -Raw) -notmatch 'DataDir') { throw 'the found folder was not saved' }
