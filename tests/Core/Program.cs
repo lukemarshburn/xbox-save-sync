@@ -449,6 +449,24 @@ Test("testing mode preview after a game: reads only and says what a push would r
     Check(env.Sync().PushPreview().Contains("Xbox copy is newer"), "would ask when the Xbox is newer");
 });
 
+Test("pull over a newer PC save with less progress: the stop carries both copies so the player can choose", () =>
+{
+    var env = new Env();
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0, "Dubious Provenance", pct: 49.5f), ["Save Game Header"] = "H1"u8.ToArray() });
+    env.Sync().Pull();
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 900, "Dubious Provenance", pct: 49.5f, body: "PC-REPLAY"), ["Save Game Header"] = "H1"u8.ToArray() });
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 300, "Credit Check", pct: 51.5f, body: "XBOX"), ["Save Game Header"] = "H2"u8.ToArray() });
+    var e = Throws<NeedsConfirmException>(() => env.Sync().Pull());
+    var s = e.Slots.Single(x => x.Name == "SARC0015");
+    Check(s.Label == "Autosave" && s.PcExists, "label");
+    Check(s.Pc!.Percent == 49.5f && s.Xbox!.Percent == 51.5f && s.Xbox.Title == "Credit Check", "both copies' progress");
+    Check(SaveHeader.Newer(s.Pc, s.Xbox), "PC is the newer one");
+    env.Sync().Pull(force: true);                                    // the player picked the Xbox save
+    Check(Encoding.ASCII.GetString(env.ReadPc("SARC0015")["Save Game Data"]).EndsWith("XBOX"), "Xbox save on the PC");
+    Check(Directory.EnumerateFiles(Path.Combine(env.App, "backups"), "pc-saves-before-pull-*.zip").Count() >= 1, "PC save backed up");
+    Check(new SlotDiff("SARC0003", null, null, true).Label == "Save slot 4", "slot label");
+});
+
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

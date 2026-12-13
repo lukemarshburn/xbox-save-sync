@@ -7,6 +7,8 @@ static class Program
 {
     /// <summary>--stay-open: don't hide to the tray after pulling (used for screenshots).</summary>
     public static bool StayOpen { get; private set; }
+    /// <summary>--demo-choice: show the "which save" popup with sample saves (used for screenshots).</summary>
+    public static bool DemoChoice { get; private set; }
 
     /// <summary>--updated-from vX: the version this process replaced, kept for the log and the tray balloon.</summary>
     public static string? UpdatedFrom { get; private set; }
@@ -26,6 +28,7 @@ static class Program
     static void Main(string[] args)
     {
         StayOpen = args.Contains("--stay-open");
+        DemoChoice = args.Contains("--demo-choice");
         UpdatedFrom = Value(args, "--updated-from");
         UpdatedTo = Value(args, "--updated-to");
 

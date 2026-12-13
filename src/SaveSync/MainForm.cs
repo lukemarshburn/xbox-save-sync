@@ -152,6 +152,18 @@ public sealed class MainForm : Form
         Log("Ready. Testing mode is " + (_settings.TestingMode ? "ON: nothing will be sent to the Xbox." : "OFF."));
         Shown += (_, _) =>
         {
+            if (Program.DemoChoice)        // screenshot check of the choice popup, with sample saves
+            {
+                BeginInvoke(() => Log("Demo choice: " + (ChooseSave(new[]
+                {
+                    new SlotDiff("SARC0015", new SaveHeader(1765400000, "Dubious Provenance", "SARC0015", 49.5f),
+                                 new SaveHeader(1765390000, "Credit Check", "SARC0015", 51.5f), true),
+                    new SlotDiff("SARC0000", new SaveHeader(1765400000, "Dubious Provenance", "SARC0000", 49.5f),
+                                 new SaveHeader(1765390000, "Credit Check", "SARC0000", 51.5f), true),
+                    new SlotDiff("Player", null, null, true),
+                }, "Pulling would overwrite PC progress (the PC copy is NEWER for: SARC0000, SARC0015).") ? "Xbox" : "PC")));
+                return;
+            }
             ActiveControl = _status;
             _folder.SelectionLength = 0;
             if (Program.UpdatedFrom is { Length: > 0 } from)
@@ -355,11 +367,17 @@ public sealed class MainForm : Form
         try
         {
             string msg;
-            try { msg = Sync().Pull(includeSettings: _settings.IncludeSettings, skipIfPcNewer: !interactive); }
+            try { msg = Sync().Pull(includeSettings: _settings.IncludeSettings); }
             catch (NeedsConfirmException e)
             {
                 Log("STOPPED: " + e.Message);
-                if (!Ask(e.Message + "\n\nPull anyway? (The PC saves are backed up first.)")) { Log("Not pulled. Playing with the saves on this PC."); return; }
+                if (!ChooseSave(e.Slots, e.Message))
+                {
+                    Log("Kept the PC save. Playing with the saves on this PC.");
+                    Notify("Kept your PC save.");
+                    return;
+                }
+                Log("You chose the Xbox save.");
                 msg = Sync().Pull(force: true, includeSettings: _settings.IncludeSettings);
             }
             Notify(msg);
@@ -369,6 +387,48 @@ public sealed class MainForm : Form
             Log("Pull failed: " + e.Message);
             Notify("Pull failed: " + e.Message + " You can still play with the saves on this PC.", ToolTipIcon.Warning);
         }
+    }
+
+    /// <summary>The PC and Xbox copies differ and the PC one would be lost: show both and let the player pick.
+    /// True = use the Xbox save (the PC saves are backed up first), false = keep the PC save.</summary>
+    bool ChooseSave(IReadOnlyList<SlotDiff> slots, string why)
+    {
+        if (InvokeRequired) return (bool)Invoke(() => ChooseSave(slots, why));
+        ShowWindow();
+        static string Side(SaveHeader? h, bool exists) => h is null ? (exists ? "different data" : "none")
+            : string.Join("  ·  ", new[] { h.Title.Length > 0 ? h.Title : null,
+                  h.Percent is float p ? p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%" : null, h.When }.Where(x => x is not null));
+        var lines = new List<string>();
+        var story = slots.Where(s => s.Pc is not null || s.Xbox is not null).ToList();
+        foreach (var s in (story.Count > 0 ? story : slots.ToList()).Take(6))
+        {
+            var pcTags = new List<string>(); var xbTags = new List<string>();
+            if (SaveHeader.Newer(s.Pc, s.Xbox)) pcTags.Add("newer"); else if (SaveHeader.Newer(s.Xbox, s.Pc)) xbTags.Add("newer");
+            if (s.Pc?.Percent is float a && s.Xbox?.Percent is float b && Math.Abs(a - b) >= 0.05f)
+                (a > b ? pcTags : xbTags).Add("more progress");
+            string Tag(List<string> t) => t.Count > 0 ? "   ← " + string.Join(", ", t) : "";
+            lines.Add(s.Label);
+            lines.Add("    PC:     " + Side(s.Pc, s.PcExists) + Tag(pcTags));
+            lines.Add("    Xbox:   " + Side(s.Xbox, true) + Tag(xbTags));
+        }
+        var others = slots.Count - Math.Min(6, story.Count > 0 ? story.Count : slots.Count);
+        if (others > 0) lines.Add($"(and {others} more: profile and other data)");
+        var useXbox = new TaskDialogButton("Use Xbox save") { };
+        var keepPc = new TaskDialogButton("Keep PC save");
+        var page = new TaskDialogPage
+        {
+            Caption = "Xbox Save Sync",
+            Heading = "Your PC and Xbox saves are different. Which one do you want to play?",
+            Text = string.Join("\n", lines) + "\n\n\"Use Xbox save\" replaces the PC save. The PC save is backed up first, so you can put it back " +
+                   "with Restore a backup.",
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { useXbox, keepPc },
+            DefaultButton = keepPc,
+            Expander = new TaskDialogExpander(why) { CollapsedButtonText = "Details", ExpandedButtonText = "Hide details" },
+            AllowCancel = true,
+        };
+        var result = TaskDialog.ShowDialog(this, page);
+        return result == useXbox;
     }
 
     void DoPush(bool interactive)

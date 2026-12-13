@@ -40,7 +40,7 @@ Start with testing mode on. It is the default.
 
 ## Safety
 - **A newer save is never silently overwritten.** Both copies of each slot are compared by the save time in their headers.
-  - *Pull*: if the PC copy is newer, the automatic pull is skipped. If the PC has progress you never pushed, it asks first.
+  - *Pull*: if the PC copy is newer or has progress you never pushed, a popup shows both saves (mission, completion %, save time) and you choose **Use Xbox save** or **Keep PC save**.
   - *Push*: it stops and asks if the Xbox copy is newer, if the Xbox saved since your last pull, or if you've never pulled.
 - **Backups first.** Whichever side is about to change is backed up and the backup read back before anything is written. **Restore a backup...** puts one back, and **Open backups** shows them all.
 - **Nothing is converted.** The runners use the same save containers as the Xbox, so files are copied as they are.
@@ -65,7 +65,7 @@ Launchers, shells and this app never count, so closing a launcher doesn't trigge
 |---|---|
 | *Could not start inside the Xbox app* | Install the Xbox app and Gaming Services from the Microsoft Store, then sign in. |
 | *Sign in to the Xbox app...* | Open the Xbox app and sign in to the account you play on. |
-| *Not pulling: the PC save is newer* | Working as intended: your PC progress is kept. Use **Pull now** to replace it anyway (it's backed up first). |
+| A popup asks which save to keep | Your PC and Xbox saves differ. Pick the one with the progress you want; **Use Xbox save** backs up the PC save first. |
 | *changed in the cloud while downloading* | The game is still running on your Xbox. Quit it to the Home screen and try again. |
 | Windows SmartScreen warns | The exe isn't code-signed. Click **More info → Run anyway**, and check it against `SHA256SUMS.txt` if you like. |
 | The game isn't noticed | Make sure the save folder is your runner's folder, or add its exe name as `GameProcess` (above). |

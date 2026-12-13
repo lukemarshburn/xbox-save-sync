@@ -31,7 +31,7 @@ jobs:
       - name: End to end - pull, wait for the game, game closes, testing-mode preview
         shell: pwsh
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
           New-Item -ItemType Directory -Force screenshots | Out-Null
           $larp = Join-Path $env:RUNNER_TEMP 'Larp'
           New-Item -ItemType Directory -Force "$larp\data\7952987A\saves", "$larp\bin" | Out-Null
@@ -90,11 +90,21 @@ jobs:
           Start-Sleep 1
           Shot '4-large-text'
           Stop-Process -Id $p.Id -Force
+          Start-Sleep 2
+          # the "which save" popup, with sample saves
+          $env:XBOXSAVESYNC_FONT_SCALE = ''
+          $p = Start-Process publish\XboxSaveSync.exe -ArgumentList '--stay-open','--demo-choice' -PassThru
+          Start-Sleep 8
+          $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object Drawing.Bitmap $s.Width, $s.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("screenshots\5-choice-popup.png")
+          Stop-Process -Id $p.Id -Force
 
       - name: End to end - first run, Find it for me, folder confirmation
         shell: pwsh
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
           New-Item -ItemType Directory -Force screenshots | Out-Null
           $cfg = Join-Path $env:LOCALAPPDATA 'XboxSaveSync'
           If (Test-Path "$cfg\settings.json") { Remove-Item "$cfg\settings.json" -Force }
@@ -160,7 +170,7 @@ jobs:
       - name: End to end - automatic update, then a SHA-256 mismatch
         shell: pwsh
         run: |
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
           function WaitWindow($p) {
             for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; try { $p.Refresh() } catch { return $null }; if ($p.MainWindowHandle -ne 0) { return [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
             $null

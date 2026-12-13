@@ -10,6 +10,17 @@ namespace SaveSync.Core;
 public sealed class NeedsConfirmException : XboxSaveException
 {
     public NeedsConfirmException(string message) : base(message) { }
+    /// <summary>The slots that would be overwritten, with what each side's save shows (pull only).</summary>
+    public IReadOnlyList<SlotDiff> Slots { get; init; } = Array.Empty<SlotDiff>();
+}
+
+/// <summary>One slot that differs: the PC copy and the Xbox copy (null header = not a story save, or missing).</summary>
+public sealed record SlotDiff(string Name, SaveHeader? Pc, SaveHeader? Xbox, bool PcExists)
+{
+    /// <summary>"Autosave" for SARC0015, "Save slot N" for SARC0000-0014, else the container name.</summary>
+    public string Label => Name == "SARC0015" ? "Autosave"
+        : Name.StartsWith("SARC00") && int.TryParse(Name[4..], out var n) && n < 15 ? $"Save slot {n + 1}"
+        : Name == "Player" ? "Player profile" : Name;
 }
 
 /// <summary>Testing mode is on: nothing is written to the Xbox cloud.</summary>
@@ -379,7 +390,8 @@ public sealed class XboxSaveSync
         if (unsynced.Count > 0) stop.Add("these PC saves changed since the last sync and were not pushed: " + string.Join(", ", unsynced));
         if (stop.Count > 0 && !force)
             throw new NeedsConfirmException($"Pulling would overwrite PC progress ({string.Join("; ", stop)}). Push first to keep it, " +
-                                            "or pull anyway; a checked backup of the PC saves is made first.");
+                                            "or pull anyway; a checked backup of the PC saves is made first.")
+            { Slots = toWrite.Order(StringComparer.Ordinal).Select(n => new SlotDiff(n, local.TryGetValue(n, out var l) ? SaveHeader.Read(l) : null, SaveHeader.Read(cloud[n]), local.ContainsKey(n))).ToList() };
         BackupPc(saves, "before-pull");
         SaveCloudCopy(snap, "pulled", meta);
         var written = new List<string>();
