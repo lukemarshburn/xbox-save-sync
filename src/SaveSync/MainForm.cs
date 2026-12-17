@@ -28,6 +28,9 @@ public sealed class MainForm : Form
     readonly NotifyIcon _tray = new();
     readonly ToolStripMenuItem _trayTesting = new("Testing mode (nothing is sent to the Xbox)");
     readonly ToolStripMenuItem _trayAutoUpdate = new("Install updates automatically");
+    readonly ToolStripMenuItem _trayAutostart = new("Start with Windows");
+    readonly CheckBox _autostartBox = new();
+    readonly Autostart _autostart = new(new RegistryRunStore(), Environment.ProcessPath ?? Application.ExecutablePath);
     readonly Updater _updater;
     readonly CancellationTokenSource _stop = new();
     volatile Phase _phase = Phase.NoFolder;
@@ -90,7 +93,11 @@ public sealed class MainForm : Form
         _info.Name = "FolderInfo"; _info.AutoSize = true; _info.Dock = DockStyle.Fill; _info.Margin = new Padding(0, 0, 0, 4);
 
         _testing.Name = "TestingBox"; _testing.Text = "Testing mode: never send anything to the Xbox"; _testing.AutoSize = true;
-        _testing.Checked = _settings.TestingMode; _testing.Click += Testing_Click; _testing.Margin = new Padding(0, 4, 0, 6);
+        _testing.Checked = _settings.TestingMode; _testing.Click += Testing_Click; _testing.Margin = new Padding(0, 4, 24, 6);
+        _autostartBox.Name = "AutostartBox"; _autostartBox.Text = "Start with Windows (waits in the tray)"; _autostartBox.AutoSize = true;
+        _autostartBox.Margin = new Padding(0, 4, 0, 6); _autostartBox.Click += (_, _) => SetAutostart(_autostartBox.Checked);
+        var toggles = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty };
+        toggles.Controls.AddRange(new Control[] { _testing, _autostartBox });
         _banner.Name = "Banner"; _banner.AutoSize = true; _banner.Dock = DockStyle.Fill; _banner.Padding = new Padding(8, 5, 8, 5);
         _banner.Font = F(9.5f, FontStyle.Bold); _banner.Margin = new Padding(0, 0, 0, 10);
 
@@ -112,7 +119,7 @@ public sealed class MainForm : Form
         _log.Name = "LogBox"; _log.Multiline = true; _log.ReadOnly = true; _log.ScrollBars = ScrollBars.Vertical; _log.Font = new Font("Consolas", 9f * Scale_);
         _log.Dock = DockStyle.Fill; _log.Margin = Padding.Empty; _log.MinimumSize = new Size(0, 120); Field_(_log);
 
-        foreach (var c in new Control[] { titleRow, sub, folderRow, _hint, _info, _testing, _banner, _status, buttons, tip, _log })
+        foreach (var c in new Control[] { titleRow, sub, folderRow, _hint, _info, toggles, _banner, _status, buttons, tip, _log })
         {
             // the log keeps a fixed height; everything else sizes to its text, and the window scrolls if it no longer fits
             root.RowStyles.Add(new RowStyle(c == _log ? SizeType.Absolute : SizeType.AutoSize,
@@ -140,6 +147,8 @@ public sealed class MainForm : Form
         _trayAutoUpdate.Checked = _settings.AutoUpdate;
         _trayAutoUpdate.Click += AutoUpdate_Click;
         menu.Items.Add(_trayAutoUpdate);
+        _trayAutostart.Click += (_, _) => SetAutostart(!_trayAutostart.Checked);
+        menu.Items.Add(_trayAutostart);
         menu.Items.Add("Check for updates now", null, (_, _) => Task.Run(() => _updater.CheckAsync(manual: true)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => { _exiting = true; Close(); });
@@ -148,6 +157,18 @@ public sealed class MainForm : Form
 
 
         _folder.Text = _settings.DataDir;
+        try
+        {
+            if (_autostart.Repair()) Log("Start with Windows now points at this copy of the app.");
+        }
+        catch (Exception e) { Log("Could not check Start with Windows: " + e.Message); }
+        ShowAutostart();
+        // started by Windows with a folder already set: open straight into the tray, no window flash
+        if (Program.Autostarted && _settings.DataDir.Length > 0)
+        {
+            Opacity = 0;
+            ShowInTaskbar = false;
+        }
         Refresh_();
         Log("Ready. Testing mode is " + (_settings.TestingMode ? "ON: nothing will be sent to the Xbox." : "OFF."));
         Shown += (_, _) =>
@@ -166,6 +187,11 @@ public sealed class MainForm : Form
             }
             ActiveControl = _status;
             _folder.SelectionLength = 0;
+            if (Program.Autostarted && _settings.DataDir.Length > 0)
+            {
+                Hide();
+                Log("Started with Windows. Waiting in the tray.");
+            }
             if (Program.UpdatedFrom is { Length: > 0 } from)
             {
                 Log($"Updated from v{from} to v{Updates.Display(Updater.Current)}.");
@@ -249,6 +275,8 @@ public sealed class MainForm : Form
 
     void ShowWindow()
     {
+        Opacity = 1;
+        ShowInTaskbar = true;
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
@@ -591,6 +619,29 @@ public sealed class MainForm : Form
         _settings.Save();
         Log(_settings.TestingMode ? "Testing mode ON: nothing will be sent to the Xbox." : "Testing mode OFF.");
         Refresh_();
+    }
+
+    void ShowAutostart()
+    {
+        bool on;
+        try { on = _autostart.IsOn; } catch { on = false; }
+        _autostartBox.Checked = on;
+        _trayAutostart.Checked = on;
+    }
+
+    void SetAutostart(bool on)
+    {
+        try
+        {
+            _autostart.Set(on);
+            Log(on ? "Start with Windows ON: the app opens in the tray when you sign in." : "Start with Windows OFF.");
+        }
+        catch (Exception e)
+        {
+            Log("Could not change Start with Windows: " + e.Message);
+            MessageBox.Show(this, "Could not change Start with Windows:\n" + e.Message, "Xbox Save Sync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        ShowAutostart();
     }
 
     void AutoUpdate_Click(object? sender, EventArgs e)

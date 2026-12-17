@@ -467,6 +467,25 @@ Test("pull over a newer PC save with less progress: the stop carries both copies
     Check(new SlotDiff("SARC0003", null, null, true).Label == "Save slot 4", "slot label");
 });
 
+Test("start with Windows: one Run entry, off by default, quoted path, repaired after a move", () =>
+{
+    var store = new MemRun();
+    var exe = @"C:\Users\me\Games\Xbox Save Sync\XboxSaveSync.exe";
+    var a = new Autostart(store, exe);
+    Check(!a.IsOn && store.Values.Count == 0, "off by default");
+    a.Set(true);
+    Check(a.IsOn && store.Values[Autostart.ValueName] == "\"" + exe + "\" --autostart", "quoted path with --autostart");
+    Check(Autostart.ExeOf(store.Values[Autostart.ValueName]) == exe, "path with spaces read back");
+    Check(!a.Repair(), "nothing to repair");
+    var moved = new Autostart(store, @"D:\Tools\XboxSaveSync.exe");
+    Check(moved.Repair() && store.Values[Autostart.ValueName] == "\"D:\\Tools\\XboxSaveSync.exe\" --autostart", "moved exe repaired");
+    moved.Set(false);
+    Check(!moved.IsOn && store.Values.Count == 0, "off removes the entry");
+    Check(!moved.Repair() && store.Values.Count == 0, "repair never turns it on");
+    moved.Set(false);                                                // turning off twice is fine
+    Check(Autostart.ExeOf(@"C:\x\a.exe --autostart") == @"C:\x\a.exe" && Autostart.ExeOf("") is null && Autostart.ExeOf("\"") is null, "parsing");
+});
+
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 
@@ -636,4 +655,12 @@ sealed class Env
 
     public List<string> Snapshot() => Directory.EnumerateFiles(Path.Combine(Tmp, "Larp"), "*", SearchOption.AllDirectories)
         .Order().Select(p => p + ":" + SaveLayout.Sha(File.ReadAllBytes(p))).ToList();
+}
+
+sealed class MemRun : IRunStore
+{
+    public Dictionary<string, string> Values = new();
+    public string? Get(string name) => Values.GetValueOrDefault(name);
+    public void Set(string name, string command) => Values[name] = command;
+    public void Delete(string name) => Values.Remove(name);
 }

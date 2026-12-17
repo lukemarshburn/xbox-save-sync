@@ -32,6 +32,9 @@ It keeps itself up to date. Shortly after starting, and every six hours, it asks
 
 <p align="center"><img src="docs/screenshot.png" alt="Xbox Save Sync with a save folder chosen, waiting for the game" width="640"></p>
 
+## Start with Windows (off by default)
+Tick **Start with Windows** in the window, or in the tray menu, and the app opens straight into the tray when you sign in, ready to pull and wait for the game. It adds one entry to your user's startup list (`HKCU\...\CurrentVersion\Run`), with no admin rights needed, and it shows under **Startup apps** in Windows Settings. Untick it to remove the entry. If you move the exe, the entry follows it the next time the app runs.
+
 ## Testing mode (on by default)
 Start with testing mode on. It is the default.
 - **Nothing is ever written to your Xbox.** Pushes and Xbox-backup restores are refused before any connection is made, and the cloud is opened read-only.

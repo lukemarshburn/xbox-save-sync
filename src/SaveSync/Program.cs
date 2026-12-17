@@ -9,6 +9,8 @@ static class Program
     public static bool StayOpen { get; private set; }
     /// <summary>--demo-choice: show the "which save" popup with sample saves (used for screenshots).</summary>
     public static bool DemoChoice { get; private set; }
+    /// <summary>--autostart: started by Windows at sign-in; open straight into the tray.</summary>
+    public static bool Autostarted { get; private set; }
 
     /// <summary>--updated-from vX: the version this process replaced, kept for the log and the tray balloon.</summary>
     public static string? UpdatedFrom { get; private set; }
@@ -29,6 +31,7 @@ static class Program
     {
         StayOpen = args.Contains("--stay-open");
         DemoChoice = args.Contains("--demo-choice");
+        Autostarted = args.Contains(Autostart.Flag);
         UpdatedFrom = Value(args, "--updated-from");
         UpdatedTo = Value(args, "--updated-to");
 
@@ -41,6 +44,7 @@ static class Program
         }
         if (!first)
         {
+            if (Autostarted) return;      // already running: nothing to say at sign-in
             MessageBox.Show("Xbox Save Sync is already running (look for its icon in the tray).", "Xbox Save Sync");
             return;
         }

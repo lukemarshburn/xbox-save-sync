@@ -1,11 +1,11 @@
-## Xbox Save Sync v1.3.1
+## Xbox Save Sync v1.4.0
 
-**You choose which save to keep.** When your PC save and your Xbox save differ, and pulling would replace PC progress, a popup now shows both copies: the mission, completion % and save time of each. It marks which one is **newer** and which has **more progress**, and you pick:
+**Start with Windows.** A new **Start with Windows** checkbox, also in the tray menu, makes the app open straight into the tray when you sign in. It pulls your save and waits for the game, with no window popping up. It's off by default.
 
-- **Use Xbox save:** the Xbox save replaces the PC one. The PC save is backed up first, so **Restore a backup...** can put it back.
-- **Keep PC save:** nothing changes, and you play with the PC save.
-
-Before, the automatic pull quietly skipped whenever the PC save had a newer time, even when the Xbox save was further along. That happens when you replay or load an older save on PC.
+- It adds one entry to your user's startup list, with no admin rights needed. It shows under **Startup apps** in Windows Settings, where you can turn it off too.
+- Unticking it removes the entry.
+- If you move the exe, the entry follows it the next time the app runs.
+- If no save folder is set yet, the window opens so you can choose one.
 
 **Testing mode is still on by default:** nothing is sent to your Xbox until you turn it off.
 
@@ -14,4 +14,4 @@ Before, the automatic pull quietly skipped whenever the PC save had a newer time
 
 Needs Windows 10/11 and the Xbox app, signed in to the account you play on.
 
-Already on v1.1.0 or later? It updates itself: this version arrives on its own while it waits for the game. On v1.0.0, download this one by hand once.
+Already on v1.1.0 or later? It updates itself: this version arrives on its own while it waits for the game.

@@ -36,6 +36,30 @@ public static class Processes
     }
 }
 
+/// <summary>The user's Run key (HKCU\Software\Microsoft\Windows\CurrentVersion\Run).</summary>
+public sealed class RegistryRunStore : IRunStore
+{
+    private const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public string? Get(string name)
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key);
+        return k?.GetValue(name) as string;
+    }
+
+    public void Set(string name, string command)
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
+        k.SetValue(name, command, Microsoft.Win32.RegistryValueKind.String);
+    }
+
+    public void Delete(string name)
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key, writable: true);
+        k?.DeleteValue(name, throwOnMissingValue: false);
+    }
+}
+
 /// <summary>%LOCALAPPDATA%\XboxSaveSync\settings.json. Anything missing or unreadable falls back to the defaults, and
 /// testing mode then counts as on.</summary>
 public sealed class Settings

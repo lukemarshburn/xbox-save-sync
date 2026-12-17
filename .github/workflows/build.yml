@@ -251,6 +251,55 @@ jobs:
           Stop-Process -Id $p3.Id -Force
           Stop-Process -Id $srvJob.Id, $badJob.Id -Force -ErrorAction SilentlyContinue
 
+      - name: End to end - Start with Windows toggle and --autostart
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          function Entry { (Get-ItemProperty $run -Name XboxSaveSync -ErrorAction SilentlyContinue).XboxSaveSync }
+          Remove-ItemProperty $run -Name XboxSaveSync -ErrorAction SilentlyContinue
+          $exe = (Resolve-Path publish\XboxSaveSync.exe).Path
+          $p = Start-Process $exe -ArgumentList '--stay-open' -PassThru
+          $win = $null
+          for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+          if (-not $win) { throw 'no window' }
+          Start-Sleep 3
+          $box = $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), 'AutostartBox'))
+          if (-not $box) { throw 'no Start with Windows box' }
+          $toggle = $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+          if ($toggle.Current.ToggleState -ne 'Off' -or (Entry)) { throw 'Start with Windows is not off by default' }
+          $box.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          Start-Sleep 2
+          if ((Entry) -ne "`"$exe`" --autostart") { throw "wrong Run entry: $(Entry)" }
+          $r = $win.Current.BoundingRectangle
+          $bmp = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bmp.Size)
+          $bmp.Save("screenshots\9-autostart-on.png")
+          Stop-Process -Id $p.Id -Force
+          Start-Sleep 2
+          # as Windows starts it at sign-in: no visible window, still running in the tray
+          $p = Start-Process $exe -ArgumentList '--autostart' -PassThru
+          Start-Sleep 12
+          $p.Refresh()
+          if ($p.HasExited) { throw 'the autostarted app exited' }
+          $visible = Get-Process -Id $p.Id | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle }
+          if ($visible) { throw 'the autostarted app showed its window' }
+          # a second sign-in start while running: quietly does nothing
+          $q = Start-Process $exe -ArgumentList '--autostart' -PassThru
+          if (-not $q.WaitForExit(20000)) { throw 'the second copy did not exit' }
+          Stop-Process -Id $p.Id -Force
+          # turn it off again from the window
+          $p = Start-Process $exe -ArgumentList '--stay-open' -PassThru
+          $win = $null
+          for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+          Start-Sleep 3
+          $box = $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::AutomationIdProperty), 'AutostartBox'))
+          if ($box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'On') { throw 'the box does not show the entry' }
+          $box.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          Start-Sleep 2
+          if (Entry) { throw 'turning it off left the Run entry' }
+          Stop-Process -Id $p.Id -Force
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
