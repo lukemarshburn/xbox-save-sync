@@ -22,7 +22,7 @@ public sealed partial class MainForm
     DateTime? _cloudRead;
     volatile bool _statusRunning, _statusAgain, _statusDemo;
     string _lastSig = "";
-    int SideWidth => (int)(310 * Scale_);
+    int SideWidth => (int)(430 * Scale_);
     bool SideOpen => _side.Visible;
 
     void CloudSeen(Dictionary<string, Dictionary<string, byte[]>> cloud)
