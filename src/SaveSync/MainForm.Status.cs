@@ -22,8 +22,45 @@ public sealed partial class MainForm
     DateTime? _cloudRead;
     volatile bool _statusRunning, _statusAgain, _statusDemo;
     string _lastSig = "";
-    int SideWidth => (int)(430 * Scale_);
+    /// <summary>96-DPI units to pixels on this display (the fonts already follow the display).</summary>
+    float Dpi => DeviceDpi / 96f * Scale_;
+    int SideWidth => (int)(430 * Dpi);
+    int SideExtra => SideOpen ? _side.Width : 0;
     bool SideOpen => _side.Visible;
+    bool _sized;
+
+    /// <summary>Smallest window that shows the main part without squeezing, plus the panel when it is open.</summary>
+    Size MinWindow => new((int)(600 * Dpi) + _strip.Width + SideExtra, (int)(560 * Dpi));
+
+    /// <summary>Before the window first shows: size everything for this display, and use the size the user last left it
+    /// at (or a roomy default), never smaller than the minimum and never bigger than the screen; centred.</summary>
+    void FitWindow()
+    {
+        StartPosition = FormStartPosition.Manual;
+        _strip.Width = (int)(26 * Dpi);
+        _side.Width = SideWidth;
+        var area = Screen.FromControl(this).WorkingArea;
+        var min = MinWindow;
+        MinimumSize = new Size(Math.Min(min.Width, area.Width), Math.Min(min.Height, area.Height));
+        var w = (_settings.WindowWidth > 0 ? (int)(_settings.WindowWidth * Dpi) : (int)(800 * Dpi)) + _strip.Width + SideExtra;
+        var h = _settings.WindowHeight > 0 ? (int)(_settings.WindowHeight * Dpi) : (int)(720 * Dpi);
+        w = Math.Clamp(w, MinimumSize.Width, area.Width);
+        h = Math.Clamp(h, MinimumSize.Height, area.Height);
+        Bounds = new Rectangle(area.Left + (area.Width - w) / 2, area.Top + (area.Height - h) / 2, w, h);
+        _sized = true;
+    }
+
+    /// <summary>Remember the size the user picked (without the panel), so the next start opens the same.</summary>
+    void RememberSize()
+    {
+        if (!_sized || WindowState != FormWindowState.Normal || Opacity == 0) return;
+        var w = (int)((Width - _strip.Width - SideExtra) / Dpi);
+        var h = (int)(Height / Dpi);
+        if (w == _settings.WindowWidth && h == _settings.WindowHeight) return;
+        _settings.WindowWidth = w;
+        _settings.WindowHeight = h;
+        try { _settings.Save(); } catch { }
+    }
 
     void CloudSeen(Dictionary<string, Dictionary<string, byte[]>> cloud)
     {
@@ -88,7 +125,9 @@ public sealed partial class MainForm
 
         _statusTimer.Tick += (_, _) => { if (SideOpen && Visible && Opacity > 0) RefreshStatus(force: false); };
         _statusTimer.Start();
-        if (_settings.StatusPanelOpen) SetSide(true);
+        if (_settings.StatusPanelOpen) _side.Visible = true;     // sized with the window in FitWindow
+        Load += (_, _) => FitWindow();
+        ResizeEnd += (_, _) => RememberSize();
     }
 
     /// <summary>Open or close the panel. The window grows or shrinks by the panel's width, so the main part keeps its size.</summary>
@@ -96,16 +135,23 @@ public sealed partial class MainForm
     {
         if (open == SideOpen) return;
         SuspendLayout();
-        _side.Visible = open;
-        if (WindowState == FormWindowState.Normal)
+        _side.Width = SideWidth;
+        var area = Screen.FromControl(this).WorkingArea;
+        if (open)
         {
-            var area = Screen.FromControl(this).WorkingArea;
-            if (open)
+            _side.Visible = true;
+            MinimumSize = new Size(Math.Min(MinWindow.Width, area.Width), MinimumSize.Height);
+            if (WindowState == FormWindowState.Normal)
             {
                 Width = Math.Min(Width + _side.Width, area.Width);
                 if (Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
             }
-            else Width = Math.Max(MinimumSize.Width, Width - _side.Width);
+        }
+        else
+        {
+            _side.Visible = false;
+            MinimumSize = new Size(Math.Min(MinWindow.Width, area.Width), MinimumSize.Height);
+            if (WindowState == FormWindowState.Normal) Width = Math.Max(MinimumSize.Width, Width - SideWidth);
         }
         ResumeLayout(true);
         _strip.Invalidate();

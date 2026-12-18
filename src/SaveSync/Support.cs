@@ -73,6 +73,9 @@ public sealed class Settings
     public string GameProcess { get; set; } = "";
     /// <summary>The "Save files" panel on the right is open (remembered between runs; closed at first).</summary>
     public bool StatusPanelOpen { get; set; } = false;
+    /// <summary>The window's size the user last left it at, without the Saves panel, in 96-DPI units (0 = default).</summary>
+    public int WindowWidth { get; set; }
+    public int WindowHeight { get; set; }
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XboxSaveSync");
     private static string FilePath => Path.Combine(Folder, "settings.json");
@@ -88,6 +91,8 @@ public sealed class Settings
                 IncludeSettings = doc.TryGetProperty("IncludeSettings", out var i) && i.ValueKind == JsonValueKind.True,
                 GameProcess = doc.TryGetProperty("GameProcess", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString()! : "",
                 StatusPanelOpen = doc.TryGetProperty("StatusPanelOpen", out var sp) && sp.ValueKind == JsonValueKind.True,
+                WindowWidth = doc.TryGetProperty("WindowWidth", out var ww) && ww.TryGetInt32(out var wv) ? wv : 0,
+                WindowHeight = doc.TryGetProperty("WindowHeight", out var wh) && wh.TryGetInt32(out var hv) ? hv : 0,
                 // only an explicit false turns testing mode off
                 TestingMode = !(doc.TryGetProperty("TestingMode", out var t) && t.ValueKind == JsonValueKind.False),
                 // and only an explicit false turns automatic updates off
