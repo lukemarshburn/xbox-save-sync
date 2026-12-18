@@ -194,7 +194,8 @@ public sealed partial class MainForm
             return;
         }
         _sideSub.Text = r.CloudRead is DateTime c ? $"Xbox checked at {c:HH:mm}" : "Xbox not checked yet";
-        var story = r.Slots.Where(s => s.Pc is not null || s.Xbox is not null).ToList();
+        // story saves only (SARC....): the profile and settings containers carry no progress worth showing
+        var story = r.Slots.Where(s => s.Name.StartsWith("SARC", StringComparison.Ordinal) && (s.Pc is not null || s.Xbox is not null)).ToList();
         _view.Show(story, SaveStatus.InUse(story), r.CloudKnown, "No saves yet.");
     }
 
@@ -274,7 +275,11 @@ public sealed partial class MainForm
                 TextRenderer.DrawText(g, _empty, reg, ClientRectangle, Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
                 return;
             }
-            int pad = (int)(9 * Scale_), gap = (int)(8 * Scale_);
+            // pixel sizes follow the display's scaling (DeviceDpi) as the fonts do; text columns are measured
+            var d = DeviceDpi / 96f * Scale_;
+            int pad = (int)(9 * d), gap = (int)(8 * d);
+            int lw = Math.Max(TextRenderer.MeasureText("Xbox", small).Width, TextRenderer.MeasureText("PC", small).Width) + (int)(8 * d);
+            int vw = TextRenderer.MeasureText("100.0%", small).Width + (int)(6 * d);
             int hb = TextRenderer.MeasureText("Ag", bold).Height, hr = TextRenderer.MeasureText("Ag", reg).Height + 2, hs = TextRenderer.MeasureText("Ag", small).Height;
             int cardH = pad * 2 + hb + hr + hr + (_cloud ? hr : 0) + hs;
             int more = hs + 4;
@@ -294,7 +299,7 @@ public sealed partial class MainForm
             void Card(SlotStatus s, Rectangle r)
             {
                 var inUse = s.Name == _inUse;
-                using (var path = Round(r, (int)(6 * Scale_)))
+                using (var path = Round(r, (int)(6 * d)))
                 {
                     using var fill = new SolidBrush(ColorTranslator.FromHtml(inUse ? "#2a1a52" : "#2a1248"));
                     g.FillPath(fill, path);
@@ -306,7 +311,7 @@ public sealed partial class MainForm
                 if (inUse)
                 {
                     var ps = TextRenderer.MeasureText("IN USE", pill);
-                    pillW = ps.Width + (int)(8 * Scale_);
+                    pillW = ps.Width + (int)(10 * d);
                     var pr = new Rectangle(x + w - pillW, yy + (hb - ps.Height) / 2, pillW, ps.Height);
                     using (var pp = Round(pr, pr.Height / 2)) { using var b = new SolidBrush(Teal); g.FillPath(b, pp); }
                     TextRenderer.DrawText(g, "IN USE", pill, pr, Bg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
@@ -320,7 +325,11 @@ public sealed partial class MainForm
                 yy += hr;
                 if (_cloud)
                 {
-                    if (s.State == SlotState.Same) TextRenderer.DrawText(g, "Xbox     same as PC", small, new Rectangle(x, yy, w, hr), Teal, One);
+                    if (s.State == SlotState.Same)
+                    {
+                        TextRenderer.DrawText(g, "Xbox", small, new Rectangle(x, yy, lw, hr), Fg, One);
+                        TextRenderer.DrawText(g, "same as PC", small, new Rectangle(x + lw, yy, w - lw, hr), Teal, One);
+                    }
                     else Bar("Xbox", s.Xbox, s.XboxExists == true, Teal, x, yy, w);
                     yy += hr;
                 }
@@ -332,15 +341,13 @@ public sealed partial class MainForm
 
             void Bar(string who, SaveHeader? h, bool exists, Color c, int x, int y0, int w)
             {
-                var lw = (int)(40 * Scale_);
-                var vw = (int)(48 * Scale_);
                 TextRenderer.DrawText(g, who, small, new Rectangle(x, y0, lw, hr), Fg, One);
                 if (!exists || h?.Percent is not float p)
                 {
                     TextRenderer.DrawText(g, exists ? "no progress info" : $"not on {who}", small, new Rectangle(x + lw, y0, w - lw, hr), Muted, One);
                     return;
                 }
-                var bh = Math.Max(6, (int)(7 * Scale_));
+                var bh = Math.Max(6, (int)(7 * d));
                 var br = new Rectangle(x + lw, y0 + (hr - bh) / 2, w - lw - vw, bh);
                 using (var bg = new SolidBrush(Field)) g.FillRectangle(bg, br);
                 using (var fg = new SolidBrush(c)) g.FillRectangle(fg, new Rectangle(br.X, br.Y, (int)(br.Width * Math.Clamp(p, 0, 100) / 100f), br.Height));
