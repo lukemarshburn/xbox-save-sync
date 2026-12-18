@@ -1,12 +1,11 @@
 ## Xbox Save Sync v1.5.0
 
-**Save files panel.** Click the **SAVE FILES** strip on the right edge of the window to open a panel that compares your saves:
+**Saves panel.** Click the **SAVES** strip on the right edge of the window to open a panel with one card per save:
 
-- Every save (Autosave, Save slot 1, 2, ...) with its **PC copy next to its Xbox copy**: mission, completion % and save time. Each is marked **Same on both**, **PC is newer**, **Xbox is newer**, **Only on PC** or **Only on Xbox**.
-- **What's different**, in plain words: *Xbox has 2.0% more progress*, *PC saved 2h 47m later*, *Changed on PC since the last sync*.
-- Select a save for a **side-by-side table**, down to each file inside it (size and checksum on each side) and which ones differ.
+- The mission and a **progress bar** with the completion % on the PC, and on the Xbox after a pull or a click on **Check Xbox**. It says which side is ahead, or "same as PC".
+- **IN USE** marks the save the game continues from: the newest one on the PC.
 
-The PC side updates by itself while the game writes saves. **Compare with Xbox** reads the Xbox side fresh over a read-only connection. The panel only reads: it never changes a save. It remembers whether you left it open, and the strip shows how many saves need a look.
+The cards update by themselves while the game saves. The panel only reads, never scrolls, and remembers whether you left it open.
 
 **Testing mode is still on by default:** nothing is sent to your Xbox until you turn it off.
 

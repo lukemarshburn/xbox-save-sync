@@ -106,13 +106,11 @@ jobs:
           $win = $null
           for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
           Start-Sleep 5
-          $tree = El 'StatusTree'
-          if (-not $tree -or $tree.Current.IsOffscreen) { throw 'the Save files panel did not open' }
-          $items = $tree.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
-          if ($items.Count -lt 4) { throw "the panel lists $($items.Count) saves" }
-          $detail = (El 'StatusDetail').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
-          Write-Host $detail
-          if ($detail -notmatch 'Files') { throw 'no comparison shown for the selected save' }
+          $view = El 'SavesView'
+          if (-not $view -or $view.Current.IsOffscreen) { throw 'the Saves panel did not open' }
+          $cards = $view.Current.Name
+          Write-Host $cards
+          if ($cards -notmatch 'Autosave \(In use\): PC 49\.5%, Xbox 51\.5%') { throw "unexpected cards: $cards" }
           Shot '10-status-panel'
           Stop-Process -Id $p.Id -Force
           if ((Get-Content "$cfg\settings.json" -Raw) -notmatch '"StatusPanelOpen":\s*true') { throw 'the open panel was not remembered' }

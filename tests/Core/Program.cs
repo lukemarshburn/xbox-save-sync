@@ -522,6 +522,8 @@ Test("status panel: PC vs Xbox per save, the files that differ, and changes sinc
     Check(table.Contains("Save slot 3") && table.Contains("XBOX IS NEWER") && table.Contains("51.5%") && table.Contains("DIFFERENT"), table);
     Check(r.Summary.StartsWith("1 xbox is newer") && r.Slots.Count(s => s.NeedsAttention) == 3, r.Summary);
     Check(writesDuring == 0, "reading for the panel writes nothing");
+    Check(SaveStatus.InUse(r.Slots) == "SARC0015", "in use = newest PC save");
+    Check(SaveStatus.InUse(r.Slots.Where(s => s.Name == "SARC0007")) is null, "a save only on the Xbox is never in use");
 });
 
 Console.WriteLine($"{passed} passed, {failures} failed");

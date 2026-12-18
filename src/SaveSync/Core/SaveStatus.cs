@@ -109,6 +109,10 @@ public static class SaveStatus
         return output;
     }
 
+    /// <summary>The save in use: the newest story save on the PC, the one the game continues from. Null when there is none.</summary>
+    public static string? InUse(IEnumerable<SlotStatus> slots) =>
+        slots.Where(s => s.PcExists && s.Pc?.Time is not null).OrderByDescending(s => s.Pc!.Time).FirstOrDefault()?.Name;
+
     /// <summary>Autosave first, then the save slots in order, then everything else.</summary>
     static string SortKey(string name) => name == "SARC0015" ? "0" : name.StartsWith("SARC00", StringComparison.Ordinal) ? "1" + name : "2" + name;
 
