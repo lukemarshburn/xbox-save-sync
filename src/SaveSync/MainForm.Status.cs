@@ -102,10 +102,10 @@ public sealed partial class MainForm
             var area = Screen.FromControl(this).WorkingArea;
             if (open)
             {
-                Width = Math.Min(Width + SideWidth, area.Width);
+                Width = Math.Min(Width + _side.Width, area.Width);
                 if (Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
             }
-            else Width = Math.Max(MinimumSize.Width, Width - SideWidth);
+            else Width = Math.Max(MinimumSize.Width, Width - _side.Width);
         }
         ResumeLayout(true);
         _strip.Invalidate();
