@@ -83,7 +83,7 @@ jobs:
           # scroll to the bottom so the log is in the shot too, at this size the window has to scroll
           # wheel the view down, so the log is in the shot too
           Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);' -Name Scroll -Namespace Xss
-          $h = [IntPtr]$win.Current.NativeWindowHandle
+          $h = [IntPtr](El 'MainArea').Current.NativeWindowHandle
           $br = $win.Current.BoundingRectangle
           $pt = [IntPtr]((([int]($br.Y + 120) -shl 16) -bor [int]($br.X + 200)))
           for ($i = 0; $i -lt 15; $i++) { [Xss.Scroll]::PostMessage($h, 0x020A, [IntPtr](-120 -shl 16), $pt) | Out-Null; Start-Sleep -Milliseconds 120 }
@@ -100,6 +100,22 @@ jobs:
           [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
           $bmp.Save("screenshots\5-choice-popup.png")
           Stop-Process -Id $p.Id -Force
+          Start-Sleep 2
+          # the Save files panel, with sample saves
+          $p = Start-Process publish\XboxSaveSync.exe -ArgumentList '--stay-open','--demo-status' -PassThru
+          $win = $null
+          for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
+          Start-Sleep 5
+          $tree = El 'StatusTree'
+          if (-not $tree -or $tree.Current.IsOffscreen) { throw 'the Save files panel did not open' }
+          $items = $tree.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+          if ($items.Count -lt 4) { throw "the panel lists $($items.Count) saves" }
+          $detail = (El 'StatusDetail').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+          Write-Host $detail
+          if ($detail -notmatch 'Files') { throw 'no comparison shown for the selected save' }
+          Shot '10-status-panel'
+          Stop-Process -Id $p.Id -Force
+          if ((Get-Content "$cfg\settings.json" -Raw) -notmatch '"StatusPanelOpen":\s*true') { throw 'the open panel was not remembered' }
 
       - name: End to end - first run, Find it for me, folder confirmation
         shell: pwsh

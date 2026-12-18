@@ -71,6 +71,8 @@ public sealed class Settings
     public bool AutoUpdate { get; set; } = true;
     /// <summary>Extra program name that counts as the game (for a fork with an unusual exe name).</summary>
     public string GameProcess { get; set; } = "";
+    /// <summary>The "Save files" panel on the right is open (remembered between runs; closed at first).</summary>
+    public bool StatusPanelOpen { get; set; } = false;
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XboxSaveSync");
     private static string FilePath => Path.Combine(Folder, "settings.json");
@@ -85,6 +87,7 @@ public sealed class Settings
                 DataDir = doc.TryGetProperty("DataDir", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : "",
                 IncludeSettings = doc.TryGetProperty("IncludeSettings", out var i) && i.ValueKind == JsonValueKind.True,
                 GameProcess = doc.TryGetProperty("GameProcess", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString()! : "",
+                StatusPanelOpen = doc.TryGetProperty("StatusPanelOpen", out var sp) && sp.ValueKind == JsonValueKind.True,
                 // only an explicit false turns testing mode off
                 TestingMode = !(doc.TryGetProperty("TestingMode", out var t) && t.ValueKind == JsonValueKind.False),
                 // and only an explicit false turns automatic updates off

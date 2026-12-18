@@ -486,6 +486,44 @@ Test("start with Windows: one Run entry, off by default, quoted path, repaired a
     Check(Autostart.ExeOf(@"C:\x\a.exe --autostart") == @"C:\x\a.exe" && Autostart.ExeOf("") is null && Autostart.ExeOf("\"") is null, "parsing");
 });
 
+Test("status panel: PC vs Xbox per save, the files that differ, and changes since the last sync", () =>
+{
+    var env = new Env();
+    env.Cloud.Put("SARC0015", new() { ["Save Game Data"] = Asav(T0, "Dubious Provenance", pct: 49.5f), ["Save Game Header"] = "H1"u8.ToArray() });
+    env.Cloud.Put("SARC0002", new() { ["Save Game Data"] = Asav(T0, "Early", "SARC0002", 10f), ["Save Game Header"] = "S2"u8.ToArray() });
+    env.Cloud.Put("Player", new() { ["data"] = "P1"u8.ToArray() });
+    env.Sync().Pull();
+
+    // before any Xbox read: PC only, against the last sync
+    var r0 = env.Sync().Status(null, null);
+    Check(!r0.CloudKnown && r0.Slots.All(s => s.State == SlotState.Unknown && s.PcChangedSinceSync == false), "unchanged since the pull");
+    Check(r0.LastPull is not null && r0.Slots[0].Name == "SARC0015" && r0.Slots[1].Name == "SARC0002", "autosave first, then slots");
+
+    // play on PC: autosave newer there, Xbox moves on elsewhere
+    env.WritePc("SARC0015", new() { ["Save Game Data"] = Asav(T0 + 10000, "Dubious Provenance", pct: 49.5f, body: "PC"), ["Save Game Header"] = "H1"u8.ToArray() });
+    Check(env.Sync().Status(null, null).Slots.Single(s => s.Name == "SARC0015").PcChangedSinceSync == true, "changed since sync");
+
+    Dictionary<string, Dictionary<string, byte[]>>? seen = null;
+    env.Cloud.Put("SARC0002", new() { ["Save Game Data"] = Asav(T0 + 20000, "Credit Check", "SARC0002", 51.5f), ["Save Game Header"] = "S2"u8.ToArray() });
+    env.Cloud.Put("SARC0007", new() { ["Save Game Data"] = Asav(T0 + 20000, "New", "SARC0007", 52f), ["Save Game Header"] = "S7"u8.ToArray() });
+    var writesBefore = env.Cloud.Requests.Count(q => q.Method != "GET");
+    var cloud = new XboxSaveSync(env.Saves, _ => { }, () => false, env.App, env.Connect, c => seen = c).ReadCloud();
+    var writesDuring = env.Cloud.Requests.Count(q => q.Method != "GET") - writesBefore;
+    Check(seen is not null && seen.ContainsKey("SARC0007"), "read reported to the panel");
+    var r = env.Sync().Status(cloud, DateTime.Now);
+    SlotStatus S(string n) => r.Slots.Single(s => s.Name == n);
+    Check(r.CloudKnown && S("SARC0015").State == SlotState.PcNewer, "PC newer");
+    Check(S("SARC0002").State == SlotState.XboxNewer && S("SARC0007").State == SlotState.OnlyXbox && S("Player").State == SlotState.Same, "xbox newer / only xbox / same");
+    var f = S("SARC0015").Files;
+    Check(f[0].Name == "Save Game Data" && !f[0].Same && f.Single(x => x.Name == "Save Game Header").Same, "per-file diff");
+    var d = SaveStatus.Differences(S("SARC0002"));
+    Check(d.Contains("Xbox has 41.5% more progress") && d.Any(x => x.StartsWith("Xbox saved 5h")) && d.Contains("Different mission"), string.Join(" | ", d));
+    var table = SaveStatus.Table(S("SARC0002"));
+    Check(table.Contains("Save slot 3") && table.Contains("XBOX IS NEWER") && table.Contains("51.5%") && table.Contains("DIFFERENT"), table);
+    Check(r.Summary.StartsWith("1 xbox is newer") && r.Slots.Count(s => s.NeedsAttention) == 3, r.Summary);
+    Check(writesDuring == 0, "reading for the panel writes nothing");
+});
+
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
 

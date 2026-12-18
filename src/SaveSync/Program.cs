@@ -9,6 +9,8 @@ static class Program
     public static bool StayOpen { get; private set; }
     /// <summary>--demo-choice: show the "which save" popup with sample saves (used for screenshots).</summary>
     public static bool DemoChoice { get; private set; }
+    /// <summary>--demo-status: open the Save files panel filled with sample saves (used for screenshots).</summary>
+    public static bool DemoStatus { get; private set; }
     /// <summary>--autostart: started by Windows at sign-in; open straight into the tray.</summary>
     public static bool Autostarted { get; private set; }
 
@@ -31,6 +33,7 @@ static class Program
     {
         StayOpen = args.Contains("--stay-open");
         DemoChoice = args.Contains("--demo-choice");
+        DemoStatus = args.Contains("--demo-status");
         Autostarted = args.Contains(Autostart.Flag);
         UpdatedFrom = Value(args, "--updated-from");
         UpdatedTo = Value(args, "--updated-to");

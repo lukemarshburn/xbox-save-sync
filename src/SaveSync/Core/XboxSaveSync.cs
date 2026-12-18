@@ -71,9 +71,14 @@ public sealed class XboxSaveSync
     private readonly Action<string> _log;
     private readonly Func<bool> _running;
     private readonly Connector _connect;
+    private readonly Action<Dictionary<string, Dictionary<string, byte[]>>>? _cloudSeen;
 
-    public XboxSaveSync(string savesDir, Action<string> log, Func<bool>? gameRunning = null, string? appDir = null, Connector? connect = null)
+    /// <summary>cloudSeen: called with the Xbox saves whenever they are read (pull, push, preview, status), so the
+    /// status panel can compare against them without another download.</summary>
+    public XboxSaveSync(string savesDir, Action<string> log, Func<bool>? gameRunning = null, string? appDir = null, Connector? connect = null,
+                        Action<Dictionary<string, Dictionary<string, byte[]>>>? cloudSeen = null)
     {
+        _cloudSeen = cloudSeen;
         _savesDir = savesDir;
         _log = log;
         _running = gameRunning ?? (() => false);
@@ -363,6 +368,7 @@ public sealed class XboxSaveSync
                 snap = SnapshotLive(storage, includeSettings);
             }
             finally { broker.Dispose(); }
+            Seen(DataOf(snap));
         }
         if (snap.Count == 0) throw new XboxSaveException("No saves were found in the Xbox cloud for this account.");
 
@@ -494,6 +500,7 @@ public sealed class XboxSaveSync
                 _log("Reading the cloud saves...");
                 var before = SnapshotLive(storage, true);
                 var cloud = DataOf(before);
+                Seen(cloud);
                 foreach (var n in local.Keys.Where(n => !cloud.ContainsKey(n)))
                     _log($"  skipped {n}: it exists only on the PC; the Xbox cloud has no such save to replace.");
                 var changed = local.Where(kv => cloud.ContainsKey(kv.Key) && !SaveLayout.SameBlobs(kv.Value, cloud[kv.Key]))
@@ -518,12 +525,15 @@ public sealed class XboxSaveSync
                     state["containers"] = known;
                     SaveState(state);
                 }
+                var after = new Dictionary<string, Dictionary<string, byte[]>>(cloud);
                 count = Upload(storage, before, changed, (n, etag, atoms) =>
                 {
                     known[n] = Record(before[n].FileName, etag, atoms, SaveLayout.Hashes(local[n]));
                     state["lastPush"] = Stamp();
                     SaveState(state);
+                    after[n] = local[n];
                 });
+                Seen(after);
             }
             finally
             {
@@ -554,6 +564,7 @@ public sealed class XboxSaveSync
             _log("Testing mode: reading the cloud to see what a push would do (read-only)...");
             var before = SnapshotLive(storage, true);
             var cloud = DataOf(before);
+            Seen(cloud);
             var changed = local.Where(kv => cloud.ContainsKey(kv.Key) && !SaveLayout.SameBlobs(kv.Value, cloud[kv.Key])).Select(kv => kv.Key).ToList();
             foreach (var n in local.Keys.Where(n => !cloud.ContainsKey(n)))
                 _log($"  {n} exists only on the PC; a push would skip it.");
@@ -570,6 +581,52 @@ public sealed class XboxSaveSync
         }
         finally { broker.Dispose(); }
     }
+
+    // ---------------------------------------------------------------- status (read-only)
+
+    private void Seen(Dictionary<string, Dictionary<string, byte[]>> cloud)
+    {
+        try { _cloudSeen?.Invoke(cloud); } catch { /* the panel's problem, never the sync's */ }
+    }
+
+    /// <summary>Read the Xbox saves over a read-only connection, for the status panel. Nothing is written anywhere.</summary>
+    public Dictionary<string, Dictionary<string, byte[]>> ReadCloud(bool includeSettings = false)
+    {
+        var state = LoadState();
+        var (broker, storage, _) = _connect(Str(state, "xuid"), false);
+        try
+        {
+            _log("Reading your Xbox saves to compare (read-only)...");
+            var cloud = DataOf(SnapshotLive(storage, includeSettings));
+            Seen(cloud);
+            return cloud;
+        }
+        finally { broker.Dispose(); }
+    }
+
+    /// <summary>The PC saves now, compared with cloud (the Xbox saves as last read, or null) and with the last sync.</summary>
+    public StatusReport Status(Dictionary<string, Dictionary<string, byte[]>>? cloud, DateTime? cloudRead, bool includeSettings = false)
+    {
+        var state = LoadState();
+        var saves = new RunnerSaves(_savesDir, Str(state, "scid") is { Length: > 0 } s ? s : DefaultScid);
+        var local = new Dictionary<string, Dictionary<string, byte[]>>();
+        foreach (var (name, c) in saves.Containers())
+        {
+            if (!Wanted(name, includeSettings)) continue;
+            try { local[name] = c.Read(); }
+            catch (IOException) { /* being written by the game right now; it shows on the next refresh */ }
+        }
+        var known = Str(state, "root") == saves.Root
+            ? Known(state).ToDictionary(kv => kv.Key, kv => FromJson(kv.Value?["pc"]))
+            : new Dictionary<string, Dictionary<string, string>>();
+        var xbox = cloud?.Where(kv => Wanted(kv.Key, includeSettings)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        return new StatusReport(SaveStatus.Build(local, xbox, known), xbox is not null, xbox is null ? null : cloudRead,
+                                Pretty(Str(state, "lastPull")), Pretty(Str(state, "lastPush")));
+    }
+
+    private static string? Pretty(string stamp) =>
+        DateTime.TryParseExact(stamp, "yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var d) ? d.ToString("MMM d, HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null;
 
     // ---------------------------------------------------------------- restore
 

@@ -1,11 +1,12 @@
-## Xbox Save Sync v1.4.0
+## Xbox Save Sync v1.5.0
 
-**Start with Windows.** A new **Start with Windows** checkbox, also in the tray menu, makes the app open straight into the tray when you sign in. It pulls your save and waits for the game, with no window popping up. It's off by default.
+**Save files panel.** Click the **SAVE FILES** strip on the right edge of the window to open a panel that compares your saves:
 
-- It adds one entry to your user's startup list, with no admin rights needed. It shows under **Startup apps** in Windows Settings, where you can turn it off too.
-- Unticking it removes the entry.
-- If you move the exe, the entry follows it the next time the app runs.
-- If no save folder is set yet, the window opens so you can choose one.
+- Every save (Autosave, Save slot 1, 2, ...) with its **PC copy next to its Xbox copy**: mission, completion % and save time. Each is marked **Same on both**, **PC is newer**, **Xbox is newer**, **Only on PC** or **Only on Xbox**.
+- **What's different**, in plain words: *Xbox has 2.0% more progress*, *PC saved 2h 47m later*, *Changed on PC since the last sync*.
+- Select a save for a **side-by-side table**, down to each file inside it (size and checksum on each side) and which ones differ.
+
+The PC side updates by itself while the game writes saves. **Compare with Xbox** reads the Xbox side fresh over a read-only connection. The panel only reads: it never changes a save. It remembers whether you left it open, and the strip shows how many saves need a look.
 
 **Testing mode is still on by default:** nothing is sent to your Xbox until you turn it off.
 

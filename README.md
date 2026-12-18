@@ -32,6 +32,14 @@ It keeps itself up to date. Shortly after starting, and every six hours, it asks
 
 <p align="center"><img src="docs/screenshot.png" alt="Xbox Save Sync with a save folder chosen, waiting for the game" width="640"></p>
 
+## Save files panel
+Click the **SAVE FILES** strip on the right edge of the window to open a panel that shows the state of every save:
+- Each save (Autosave, Save slot 1, 2, ...) with its PC copy next to its Xbox copy: mission, completion % and save time. It's marked **Same on both**, **PC is newer**, **Xbox is newer**, **Only on PC** or **Only on Xbox**.
+- The differences in plain words, for example *Xbox has 2.0% more progress* or *PC saved 2h 47m later*. It also flags saves that **changed on PC since the last sync**.
+- Select a save to see a side-by-side table, including each file inside it (size and checksum on each side) and which files differ.
+
+The PC side updates by itself while the game writes saves. The Xbox side is the copy the last pull, push or preview read. **Compare with Xbox** downloads a fresh copy over a read-only connection. The panel never changes anything, and it remembers whether you left it open.
+
 ## Start with Windows (off by default)
 Tick **Start with Windows** in the window, or in the tray menu, and the app opens straight into the tray when you sign in, ready to pull and wait for the game. It adds one entry to your user's startup list (`HKCU\...\CurrentVersion\Run`), with no admin rights needed, and it shows under **Startup apps** in Windows Settings. Untick it to remove the entry. If you move the exe, the entry follows it the next time the app runs.
 

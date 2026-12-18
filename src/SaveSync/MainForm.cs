@@ -10,7 +10,7 @@ namespace SaveSync;
 /// start and to close; when it closes, push (or, in testing mode, show what a push would do), then wait for the next
 /// session. Testing mode is on by default.
 /// </summary>
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
     static readonly Color Bg = ColorTranslator.FromHtml("#1b0b2e"), Panel = ColorTranslator.FromHtml("#241040"),
         Field = ColorTranslator.FromHtml("#120720"), Line = ColorTranslator.FromHtml("#4a2a6e"), Fg = ColorTranslator.FromHtml("#f3e9ff"),
@@ -55,7 +55,7 @@ public sealed class MainForm : Form
         // Everything sits in auto-sizing layout panels, so larger Windows text (125-200% scaling) pushes things down
         // instead of overlapping; when it no longer fits the window, the window scrolls. XBOXSAVESYNC_FONT_SCALE
         // enlarges the text the same way, for the build's screenshot check.
-        AutoScroll = true;
+        var main = new System.Windows.Forms.Panel { Name = "MainArea", Dock = DockStyle.Fill, AutoScroll = true, BackColor = Bg };
         var root = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1, Padding = new Padding(16, 10, 16, 14), BackColor = Bg };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -126,7 +126,9 @@ public sealed class MainForm : Form
                 c == _log ? (int)Math.Min(150 * Scale_, 190) : 100));
             root.Controls.Add(c);
         }
-        Controls.Add(root);
+        main.Controls.Add(root);
+        Controls.Add(main);
+        BuildStatusPanel();          // the collapsible "Save files" panel on the right
 
         // only installs while the app is merely waiting for the game: never during a game, a pull, a push or a restore
         _updater = new Updater(() => (_phase is Phase.NoFolder or Phase.WaitingForGame) && !_busy && !_exiting && Games().Count == 0,
@@ -187,6 +189,13 @@ public sealed class MainForm : Form
             }
             ActiveControl = _status;
             _folder.SelectionLength = 0;
+            if (Program.DemoStatus)        // screenshot check of the Save files panel, with sample saves
+            {
+                _statusDemo = true;
+                SetSide(true);
+                ShowReport(DemoReport(), null);
+                return;
+            }
             if (Program.Autostarted && _settings.DataDir.Length > 0)
             {
                 Hide();
@@ -250,6 +259,7 @@ public sealed class MainForm : Form
             b.FlatAppearance.BorderColor = !pick ? Line : hot ? Pink : Line;
         }
         _trayTesting.Checked = t;
+        RefreshStatusButtons();
         if (!ready && _phase == Phase.NoFolder) SetStatus("Choose your save folder to start.", Orange);
     }
 
@@ -296,7 +306,7 @@ public sealed class MainForm : Form
     List<ProcInfo> Games() => _settings.DataDir.Length == 0 ? new() :
         GameDetect.Find(Processes.List(), _settings.DataDir, _settings.GameProcess, _self);
 
-    XboxSaveSync Sync() => new(SavesDir, Log, () => Games().Count > 0);
+    XboxSaveSync Sync() => new(SavesDir, Log, () => Games().Count > 0, cloudSeen: CloudSeen);
 
     async Task WatchLoop()
     {
@@ -365,7 +375,7 @@ public sealed class MainForm : Form
             SetStatus("Pulling your Xbox save...");
             _busy = true; Refresh_();
             try { DoPull(interactive: false); }
-            finally { _busy = false; Refresh_(); }
+            finally { _busy = false; Refresh_(); RefreshStatus(); }
             _phase = Phase.WaitingForGame;
             SetStatus("Waiting for the game to start... (start it from any launcher)");
             BeginInvoke(() => { if (Visible && !_exiting && !Program.StayOpen) { Hide(); if (!_toldAboutTray) { _toldAboutTray = true; Notify("Pulled. Waiting in the tray for the game to close. Double-click the icon to open."); } } });
@@ -381,7 +391,7 @@ public sealed class MainForm : Form
             try { DoPush(interactive: false); }
             finally
             {
-                _busy = false; Refresh_();
+                _busy = false; Refresh_(); RefreshStatus();
                 _phase = Phase.WaitingForGame;
                 SetStatus("Waiting for the game to start...");
             }
@@ -500,7 +510,7 @@ public sealed class MainForm : Form
             return;
         }
         _busy = true; Refresh_();
-        Task.Run(() => { try { op(); } finally { _busy = false; Refresh_(); } });
+        Task.Run(() => { try { op(); } finally { _busy = false; Refresh_(); RefreshStatus(); } });
     }
 
     // ------------------------------------------------------------------ settings
@@ -540,6 +550,8 @@ public sealed class MainForm : Form
         Log("Save folder: " + data);
         SetInfo(data);
         Refresh_();
+        _lastSig = "";
+        RefreshStatus();
         StartSession();
     }
 
