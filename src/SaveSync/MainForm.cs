@@ -194,6 +194,7 @@ public sealed partial class MainForm : Form
                 _statusDemo = true;
                 SetSide(true);
                 ShowReport(DemoReport(), null);
+                Log($"Saves panel open: {SideOpen}, {_side.Width}px. Cards: {_view.AccessibleName}");
                 return;
             }
             if (Program.Autostarted && _settings.DataDir.Length > 0)

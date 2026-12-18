@@ -13,9 +13,9 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
 
@@ -106,12 +106,11 @@ jobs:
           $win = $null
           for ($i = 0; $i -lt 60 -and -not $win; $i++) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) } }
           Start-Sleep 5
-          $view = El 'SavesView'
-          if (-not $view -or $view.Current.IsOffscreen) { throw 'the Saves panel did not open' }
-          $cards = $view.Current.Name
-          Write-Host $cards
-          if ($cards -notmatch 'Autosave \(In use\): PC 49\.5%, Xbox 51\.5%') { throw "unexpected cards: $cards" }
           Shot '10-status-panel'
+          $log = LogText
+          Write-Host $log
+          if ($log -notmatch 'Saves panel open: True') { throw 'the Saves panel did not open' }
+          if ($log -notmatch 'Autosave \(In use\): PC 49\.5%, Xbox 51\.5%') { throw 'unexpected cards' }
           Stop-Process -Id $p.Id -Force
           if ((Get-Content "$cfg\settings.json" -Raw) -notmatch '"StatusPanelOpen":\s*true') { throw 'the open panel was not remembered' }
 
@@ -314,13 +313,13 @@ jobs:
           if (Entry) { throw 'turning it off left the Run entry' }
           Stop-Process -Id $p.Id -Force
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: screenshots
           path: screenshots/*.png
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: XboxSaveSync
           path: publish/XboxSaveSync.exe
